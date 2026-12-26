@@ -5,6 +5,8 @@ import { isRunnable, languageForPath, monacoLanguageForPath } from '../lib/langu
 import { useLocalStorage } from '../hooks/useLocalStorage.js';
 import { useDiagnostics } from '../hooks/useDiagnostics.js';
 import { useToast } from '../hooks/useToast.jsx';
+import { useAiSettings } from '../hooks/useAiSettings.js';
+import { AssistantPanel } from '../components/ai/AssistantPanel.jsx';
 import { CodeEditor } from '../components/playground/CodeEditor.jsx';
 import { OutputPanel } from '../components/playground/OutputPanel.jsx';
 import { ProblemsPanel } from '../components/playground/ProblemsPanel.jsx';
@@ -13,7 +15,7 @@ import { EditorSettings, DEFAULT_SETTINGS } from '../components/playground/Edito
 import { FileTree } from '../components/ide/FileTree.jsx';
 import { EditorTabs } from '../components/ide/EditorTabs.jsx';
 import { Loader, ErrorState } from '../components/Loader.jsx';
-import { ArrowLeftIcon, PlayIcon, SaveIcon, SettingsIcon, WandIcon, SearchIcon, ExpandIcon, FolderIcon } from '../components/Icons.jsx';
+import { ArrowLeftIcon, PlayIcon, SaveIcon, SettingsIcon, WandIcon, SearchIcon, ExpandIcon, FolderIcon, SparkIcon } from '../components/Icons.jsx';
 import '../components/playground/Playground.css';
 import '../components/ide/ide.css';
 
@@ -49,6 +51,8 @@ export function Workspace() {
   const [runtimes, setRuntimes] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useLocalStorage('xcode:editor', DEFAULT_SETTINGS);
+  const [assistantOpen, setAssistantOpen] = useLocalStorage('xcode:assistant', false);
+  const { inlineCompletion } = useAiSettings();
 
   const activeBuffer = activePath ? buffers[activePath] : null;
   const activeLanguage = activePath ? languageForPath(activePath) : null;
@@ -311,6 +315,22 @@ export function Workspace() {
 
   const problemsStatus = activeLanguage && ['javascript', 'typescript'].includes(activeLanguage.id) ? 'ok' : lintEnabled ? lintStatus : 'unsupported';
 
+  const assistantContext = () => ({
+    language: activeLanguage?.id,
+    path: activePath,
+    code: activeBuffer?.content ?? '',
+    selection: editorRef.current?.getSelection?.() ?? '',
+    diagnostics: problems,
+    stdin,
+    output: result ? { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode, phase: result.phase } : runError ? { stderr: runError } : null,
+    otherFiles: ws.files.filter((f) => f.kind === 'file' && f.path !== activePath).map((f) => f.path),
+  });
+  const insertFromAssistant = (text) => {
+    if (!activePath) return;
+    if (!editorRef.current?.insertText?.(text)) updateContent(`${activeBuffer?.content ?? ''}\n${text}`);
+  };
+  const completionHandler = inlineCompletion && activePath ? (payload, opts) => inlineCompletion({ ...payload, path: activePath }, opts) : null;
+
   return (
     <div className="playground-page container">
       <div className="playground" ref={containerRef} data-testid="workspace-ide">
@@ -354,6 +374,9 @@ export function Workspace() {
             </span>
           </div>
           <span className="toolbar-divider" />
+          <button type="button" className={`btn btn-sm${assistantOpen ? ' btn-primary' : ''}`} onClick={() => setAssistantOpen((v) => !v)} aria-pressed={assistantOpen} title="Toggle the AI assistant">
+            <SparkIcon width={15} height={15} /> AI
+          </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={run} disabled={running || !entryPath || runtime?.available === false} title={entryPath ? `Run ${entryPath} (Ctrl+Enter)` : 'Open a runnable file first'}>
             <PlayIcon width={14} height={14} /> {running ? 'Running…' : `Run ${entryPath ? entryPath.split('/').pop() : ''}`}
           </button>
@@ -365,6 +388,7 @@ export function Workspace() {
           </div>
         )}
 
+        <div className={assistantOpen ? 'with-assistant' : undefined}>
         <div className="ide">
           <aside className="ide-sidebar card">
             <FileTree tree={ws.tree} name={ws.name} state={{ expanded, activePath, dirty, editing }} actions={treeActions} />
@@ -391,6 +415,7 @@ export function Workspace() {
                       onSave={saveActive}
                       onCursorChange={setCursor}
                       onProblemsChange={setProblems}
+                      inlineCompletion={completionHandler}
                     />
                   </div>
                   <StatusBar
@@ -458,6 +483,8 @@ export function Workspace() {
               </div>
             </div>
           </div>
+        </div>
+        <AssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} getContext={assistantContext} onInsert={insertFromAssistant} onReplace={(text) => activePath && updateContent(text)} />
         </div>
       </div>
     </div>

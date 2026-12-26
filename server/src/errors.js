@@ -19,3 +19,5 @@ export const forbidden = (message = 'Forbidden') => new HttpError(403, message);
 export const conflict = (message) => new HttpError(409, message);
 export const unprocessable = (message, details) => new HttpError(422, message, details);
 export const tooMany = (message = 'Too many requests, please slow down') => new HttpError(429, message);
+export const badGateway = (message) => new HttpError(502, message);
+export const gatewayTimeout = (message = 'The AI provider took too long to respond') => new HttpError(504, message);

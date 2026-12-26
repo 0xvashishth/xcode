@@ -20,6 +20,9 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.js'],
+    // Pages that lazy-load Monaco-backed routes can take a while under coverage instrumentation.
+    testTimeout: 20000,
+    hookTimeout: 20000,
     include: ['src/**/*.test.{js,jsx}'],
     css: false,
     coverage: {

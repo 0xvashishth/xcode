@@ -4,10 +4,10 @@ import { FONT_SIZES } from '../../lib/languages.js';
 export const DEFAULT_SETTINGS = { theme: 'xcode-dark', fontSize: 14, minimap: true, wordWrap: false, lint: true };
 
 /** Popover with editor preferences. */
-export function EditorSettings({ settings, onChange, onReset }) {
+export function EditorSettings({ settings, onChange, onReset, inline = false }) {
   const set = (key) => (e) => onChange({ ...settings, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   return (
-    <div className="settings-pop card" role="dialog" aria-label="Editor settings">
+    <div className={`settings-pop card${inline ? ' inline' : ''}`} role={inline ? 'group' : 'dialog'} aria-label="Editor settings">
       <div className="field">
         <label htmlFor="theme-select">Theme</label>
         <select id="theme-select" className="select" value={settings.theme} onChange={set('theme')}>

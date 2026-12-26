@@ -81,6 +81,26 @@ export const SCHEMA = `
     UNIQUE (workspace_id, path)
   );
 
+  CREATE TABLE IF NOT EXISTS app_secrets (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS ai_settings (
+    user_id            INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    provider           TEXT    NOT NULL DEFAULT 'openai',
+    preset             TEXT    NOT NULL DEFAULT 'openai',
+    base_url           TEXT    NOT NULL DEFAULT '',
+    api_key_enc        TEXT    NOT NULL DEFAULT '',
+    model              TEXT    NOT NULL DEFAULT '',
+    temperature        REAL    NOT NULL DEFAULT 0.2,
+    max_tokens         INTEGER NOT NULL DEFAULT 1024,
+    system_prompt      TEXT    NOT NULL DEFAULT '',
+    enabled            INTEGER NOT NULL DEFAULT 1,
+    inline_completions INTEGER NOT NULL DEFAULT 0,
+    updated_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  );
+
   CREATE TABLE IF NOT EXISTS executions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     language    TEXT    NOT NULL,

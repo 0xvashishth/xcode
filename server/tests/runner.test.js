@@ -222,11 +222,14 @@ describe('createRunner (unit, fake exec)', () => {
   });
 
   it('probes node permission support once and tolerates probe failures', async () => {
-    const exec = vi.fn(async (cmd, args) => ({ stdout: '', stderr: '', exitCode: args.includes('--permission') && args.includes('-e') ? 9 : 0, timedOut: false, truncated: false, durationMs: 1 }));
+    const exec = vi.fn(async (cmd, args) => ({ stdout: 'permission-ok', stderr: '', exitCode: args.includes('--permission') ? 9 : 0, timedOut: false, truncated: false, durationMs: 1 }));
     const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec });
     expect(await runner.supportsNodePermission()).toBe(false);
     expect(await runner.supportsNodePermission()).toBe(false);
     expect(exec).toHaveBeenCalledTimes(1);
+    expect(exec.mock.calls[0][1].at(-1)).toMatch(/probe\.js$/);
+    const silent = createRunner({ tmpDir, locate: () => '/bin/x', exec: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0, timedOut: false, truncated: false, durationMs: 1 })) });
+    expect(await silent.supportsNodePermission()).toBe(false); // exit 0 but the script did not actually run
     const failing = createRunner({ tmpDir, locate: () => '/bin/x', exec: vi.fn(async () => { throw new Error('spawn failed'); }) });
     expect(await failing.supportsNodePermission()).toBe(false);
   });
@@ -519,6 +522,25 @@ describe('createRunner (integration with real toolchains)', () => {
     expect(js.diagnostics).toHaveLength(1);
     expect(js.diagnostics[0]).toMatchObject({ line: 1, severity: 'error', source: 'node' });
     expect((await runner.lint({ language: 'javascript', code: 'console.log(1)' })).diagnostics).toEqual([]);
+  });
+
+  it('works when the temp directory is reached through a symlink (macOS /tmp -> /private/tmp)', async (ctx) => {
+    requires(ctx, 'python', 'javascript');
+    const real = fs.mkdtempSync(path.join(os.tmpdir(), 'xcode-real-'));
+    const link = `${real}-link`;
+    fs.symlinkSync(real, link);
+    try {
+      const linked = createRunner({ tmpDir: path.join(link, 'runs'), timeoutMs: 4000 });
+      const js = await linked.runProject({ files: TEMPLATES.javascript.files, entry: 'index.js' });
+      expect(js).toMatchObject({ ok: true, stdout: 'Hello, xcode!\nmean of 1..5 = 3\n' });
+      const py = await linked.runProject({ files: [{ path: 'main.py', content: 'import helper\nhelper.boom()' }, { path: 'helper.py', content: 'def boom():\n    return 1 / 0' }], entry: 'main.py' });
+      expect(py.stderr).toMatch(/File "helper.py", line 2, in boom/);
+      expect(py.stderr).not.toContain(real);
+      expect(py.stderr).not.toContain('/private');
+    } finally {
+      fs.rmSync(link, { force: true });
+      fs.rmSync(real, { recursive: true, force: true });
+    }
   });
 
   it('reports unsupported lint for languages that are not installed', async (ctx) => {

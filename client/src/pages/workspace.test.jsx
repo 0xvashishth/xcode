@@ -324,6 +324,31 @@ describe('Workspace IDE', () => {
     Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
   });
 
+  it('opens the AI assistant with workspace context and inserts replies', async () => {
+    const { fetchMock } = fakeWorkspaceApi({
+      '/ai/settings': { configured: true, enabled: true, inlineCompletions: true, model: 'm' },
+      'POST /ai/chat': { message: { role: 'assistant', content: '```python\nprint("ai")\n```' } },
+      'POST /ai/complete': { completion: 'ghost' },
+    });
+    render();
+    await waitFor(() => expect(editor().value).toBe(SAMPLE_FILES['main.py']));
+    fireEvent.click(screen.getByRole('button', { name: /AI/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Explain' }));
+    expect(await screen.findByTestId('md-code')).toBeInTheDocument();
+    const body = JSON.parse(fetchMock.mock.calls.find((c) => c[0] === '/api/ai/chat')[1].body);
+    expect(body.context).toMatchObject({ language: 'python', path: 'main.py', otherFiles: ['utils/__init__.py', 'utils/helpers.py', 'notes.txt'] });
+    fireEvent.click(screen.getByText('Replace file'));
+    expect(editor().value).toBe('print("ai")');
+    fireEvent.click(screen.getByText('Insert'));
+    expect(monacoReact.lastEditor.executeEdits).toHaveBeenCalled();
+    const { provideInlineCompletions, resetInlineCompletions } = await import('../lib/monaco/inlineCompletions.js');
+    const result = await provideInlineCompletions(monacoReact.lastMonaco, monacoReact.lastEditor.getModel(), { lineNumber: 2, column: 5 }, { isCancellationRequested: false, onCancellationRequested: () => {} });
+    expect(result.items[0].insertText).toBe('ghost');
+    resetInlineCompletions();
+    fireEvent.click(screen.getByLabelText('Close assistant'));
+    expect(screen.queryByTestId('ai-panel')).toBeNull();
+  });
+
   it('shows not-found and load errors, and refuses to run without an entry', async () => {
     mockFetch({ '/workspaces/7': { __status: 404, error: 'Workspace not found' }, '/languages': { languages: [] } });
     const { unmount } = render();

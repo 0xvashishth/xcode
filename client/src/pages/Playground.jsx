@@ -5,13 +5,15 @@ import { LANGUAGES, DEFAULT_LANGUAGE, getLanguage, hasNativeDiagnostics } from '
 import { useLocalStorage } from '../hooks/useLocalStorage.js';
 import { useDiagnostics } from '../hooks/useDiagnostics.js';
 import { useToast } from '../hooks/useToast.jsx';
+import { useAiSettings } from '../hooks/useAiSettings.js';
+import { AssistantPanel } from '../components/ai/AssistantPanel.jsx';
 import { CodeEditor } from '../components/playground/CodeEditor.jsx';
 import { OutputPanel } from '../components/playground/OutputPanel.jsx';
 import { ProblemsPanel } from '../components/playground/ProblemsPanel.jsx';
 import { StatusBar } from '../components/playground/StatusBar.jsx';
 import { EditorSettings, ShortcutsPopover, DEFAULT_SETTINGS } from '../components/playground/EditorSettings.jsx';
 import {
-  PlayIcon, ShareIcon, ExpandIcon, TrashIcon, WandIcon, SearchIcon, CopyIcon, DownloadIcon, SettingsIcon, KeyboardIcon, CommandIcon,
+  PlayIcon, ShareIcon, ExpandIcon, TrashIcon, WandIcon, SearchIcon, CopyIcon, DownloadIcon, SettingsIcon, KeyboardIcon, CommandIcon, SparkIcon,
 } from '../components/Icons.jsx';
 import '../components/playground/Playground.css';
 
@@ -40,6 +42,8 @@ export function Playground() {
   const [problems, setProblems] = useState([]);
   const [tab, setTab] = useState('output');
   const [popover, setPopover] = useState(null); // 'settings' | 'shortcuts' | null
+  const [assistantOpen, setAssistantOpen] = useLocalStorage('xcode:assistant', false);
+  const { inlineCompletion } = useAiSettings();
 
   const runtimeFor = (id) => runtimes.find((r) => r.id === id);
   const currentRuntime = runtimeFor(languageId);
@@ -174,6 +178,20 @@ export function Playground() {
   const filename = currentRuntime?.filename ?? `main.${language.id}`;
   const errorCount = problems.filter((p) => p.severity === 'error').length;
 
+  const assistantContext = () => ({
+    language: languageId,
+    path: filename,
+    code,
+    selection: editorRef.current?.getSelection?.() ?? '',
+    diagnostics: problems,
+    stdin,
+    output: result ? { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode, phase: result.phase } : error ? { stderr: error } : null,
+  });
+  const insertFromAssistant = (text) => {
+    if (!editorRef.current?.insertText?.(text)) updateCode(`${code}\n${text}`);
+  };
+  const completionHandler = inlineCompletion ? (payload, opts) => inlineCompletion({ ...payload, path: filename }, opts) : null;
+
   return (
     <div className="playground-page container">
       <div className="playground" ref={containerRef} data-testid="playground">
@@ -263,6 +281,15 @@ export function Playground() {
           </div>
 
           <span className="toolbar-divider" />
+          <button
+            type="button"
+            className={`btn btn-sm${assistantOpen ? ' btn-primary' : ''}`}
+            onClick={() => setAssistantOpen((v) => !v)}
+            aria-pressed={assistantOpen}
+            title="Toggle the AI assistant"
+          >
+            <SparkIcon width={15} height={15} /> AI
+          </button>
           <button type="button" className="btn btn-sm" onClick={share} disabled={sharing || !code.trim()} title="Save & share (Ctrl+S)">
             <ShareIcon width={16} height={16} /> {sharing ? 'Saving…' : 'Share'}
           </button>
@@ -304,6 +331,7 @@ export function Playground() {
           </div>
         )}
 
+        <div className={assistantOpen ? 'with-assistant' : undefined}>
         <div className="workspace">
           <div className="editor-pane card">
             <div className="pane-head">
@@ -342,6 +370,7 @@ export function Playground() {
                 onSave={share}
                 onCursorChange={setCursor}
                 onProblemsChange={setProblems}
+                inlineCompletion={completionHandler}
               />
             </div>
             <StatusBar
@@ -388,6 +417,8 @@ export function Playground() {
               )}
             </div>
           </div>
+        </div>
+        <AssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} getContext={assistantContext} onInsert={insertFromAssistant} onReplace={updateCode} />
         </div>
       </div>
     </div>

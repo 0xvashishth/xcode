@@ -12,6 +12,8 @@ import { createWorkspaceService } from './services/workspaceService.js';
 import { attachUser, createRateLimiter } from './middleware/auth.js';
 import { authRouter } from './routes/auth.js';
 import { workspacesRouter } from './routes/workspaces.js';
+import { createAiService } from './services/aiService.js';
+import { aiRouter } from './routes/ai.js';
 import { healthRouter } from './routes/health.js';
 import { executeRouter } from './routes/execute.js';
 import { quizzesRouter } from './routes/quizzes.js';
@@ -51,6 +53,8 @@ export function createApp({ db, runner, config = {} } = {}) {
       maxFileSize: config.maxFileSize,
     }),
     rateLimiter: createRateLimiter({ limit: config.authRateLimit ?? 30 }),
+    ai: createAiService(database, { secret: config.aiSecret, timeoutMs: config.aiTimeoutMs, fetchImpl: config.aiFetch }),
+    aiRateLimiter: createRateLimiter({ limit: config.aiRateLimit ?? 60, keyFn: (req) => `user:${req.user?.id ?? req.ip}` }),
     config,
   };
 
@@ -64,6 +68,7 @@ export function createApp({ db, runner, config = {} } = {}) {
   app.use('/api/health', healthRouter());
   app.use('/api/auth', authRouter(services));
   app.use('/api/workspaces', workspacesRouter(services));
+  app.use('/api/ai', aiRouter(services));
   app.use('/api', executeRouter(services));
   app.use('/api/quizzes', quizzesRouter(services));
   app.use('/api/snippets', snippetsRouter(services));

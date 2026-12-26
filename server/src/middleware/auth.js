@@ -60,10 +60,10 @@ export function requireAuth(req, res, next) {
  * Fixed-window rate limiter keyed by client IP (in-memory; fine for a single
  * instance). Used on credential endpoints to slow down brute force attempts.
  */
-export function createRateLimiter({ limit = 30, windowMs = 10 * 60 * 1000, now = () => Date.now() } = {}) {
+export function createRateLimiter({ limit = 30, windowMs = 10 * 60 * 1000, now = () => Date.now(), keyFn } = {}) {
   const hits = new Map();
   const middleware = (req, res, next) => {
-    const key = req.ip ?? req.socket?.remoteAddress ?? 'unknown';
+    const key = keyFn ? keyFn(req) : (req.ip ?? req.socket?.remoteAddress ?? 'unknown');
     const current = now();
     const entry = hits.get(key);
     if (!entry || entry.resetAt <= current) {

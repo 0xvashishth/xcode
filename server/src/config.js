@@ -24,6 +24,9 @@ export function loadConfig(env = process.env) {
     maxWorkspacesPerUser: Number.parseInt(env.MAX_WORKSPACES_PER_USER ?? '50', 10),
     maxFilesPerWorkspace: Number.parseInt(env.MAX_FILES_PER_WORKSPACE ?? '200', 10),
     maxFileSize: Number.parseInt(env.MAX_FILE_SIZE ?? String(256 * 1024), 10),
+    aiSecret: env.AI_SECRET ?? '',
+    aiTimeoutMs: Number.parseInt(env.AI_TIMEOUT_MS ?? '60000', 10),
+    aiRateLimit: Number.parseInt(env.AI_RATE_LIMIT ?? '60', 10),
   };
 }
 

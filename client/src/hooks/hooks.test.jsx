@@ -5,6 +5,8 @@ import { useTypewriter } from './useTypewriter.js';
 import { useCountUp } from './useCountUp.js';
 import { ToastProvider, useToast } from './useToast.jsx';
 import { useDiagnostics } from './useDiagnostics.js';
+import { useAiSettings } from './useAiSettings.js';
+import { AuthProvider } from '../lib/auth.jsx';
 import { jsonResponse } from '../test/utils.jsx';
 
 describe('useLocalStorage', () => {
@@ -201,5 +203,37 @@ describe('useDiagnostics', () => {
     resolveFirst(jsonResponse({ supported: true, diagnostics: [{ line: 1, column: 1, severity: 'error', message: 'first' }] }));
     await new Promise((r) => setTimeout(r, 20));
     expect(result.current.diagnostics[0].message).toBe('second');
+  });
+});
+
+describe('useAiSettings', () => {
+  const wrap = (user) => {
+    function Wrapper({ children }) {
+      return <AuthProvider initialUser={user}>{children}</AuthProvider>;
+    }
+    return Wrapper;
+  };
+
+  it('is empty for anonymous users', () => {
+    const { result } = renderHook(() => useAiSettings(), { wrapper: wrap(null) });
+    expect(result.current).toEqual({ settings: null, inlineCompletion: null });
+  });
+
+  it('loads settings and exposes a completion handler only when inline completions are on', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => (url.endsWith('/ai/settings') ? jsonResponse({ configured: true, enabled: true, inlineCompletions: true }) : jsonResponse({ completion: 'return 1' }))));
+    const { result } = renderHook(() => useAiSettings(), { wrapper: wrap({ id: 1, username: 'g' }) });
+    await waitFor(() => expect(result.current.settings?.configured).toBe(true));
+    expect(typeof result.current.inlineCompletion).toBe('function');
+    await expect(result.current.inlineCompletion({ prefix: 'x' })).resolves.toBe('return 1');
+
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ configured: true, enabled: true, inlineCompletions: false })));
+    const { result: off } = renderHook(() => useAiSettings(), { wrapper: wrap({ id: 2, username: 'h' }) });
+    await waitFor(() => expect(off.current.settings).not.toBeNull());
+    expect(off.current.inlineCompletion).toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('down'); }));
+    const { result: failed } = renderHook(() => useAiSettings(), { wrapper: wrap({ id: 3, username: 'i' }) });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(failed.current.settings).toBeNull();
   });
 });

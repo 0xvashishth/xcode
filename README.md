@@ -31,6 +31,16 @@ there is nothing native to compile).
   and **imports between files using relative paths** (`from utils.helpers import x`,
   `require('./lib/math')`, `#include "lib/mathx.h"`, `javac` of every `.java` file, …).
 - **Import & sandbox guardrails** — see [Workspace isolation](#workspace-isolation) below.
+- **AI assistant (bring your own key)** — a chat side panel in the playground and in
+  workspaces that sees the current file, selection, diagnostics, stdin and last run output.
+  Quick actions (Explain, Find bugs, Fix errors, Optimize, Add comments, Write tests), code
+  blocks with *Copy / Insert at cursor / Replace file*, and optional **inline ghost-text
+  completions** while typing. Configure it under **Settings → AI assistant**: provider
+  preset (OpenAI, Anthropic, Gemini, Groq, OpenRouter, Mistral, DeepSeek, Ollama, LM Studio
+  or any OpenAI-compatible endpoint), base URL, API key, model, temperature, max tokens and
+  custom instructions, plus a *Test connection* button. Keys are stored AES-256-GCM
+  encrypted on the server and only ever shown masked; requests are proxied by the server
+  (no keys in the browser) and rate-limited per user.
 - **Standard input** — feed data to your program through stdin.
 - **Shareable snippets** — save any program (Ctrl+S) and get a short link
   (`/playground/<id>`); download or copy the file with one click.
@@ -180,6 +190,12 @@ All endpoints are under `/api` and speak JSON.
 | POST   | `/workspaces/:id/files/move`  | Rename or move (`{ from, to }`), folders included     |
 | POST   | `/workspaces/:id/run`         | `{ entry?, stdin?, overrides? }` → run the project (422 on import violations) |
 | POST   | `/workspaces/:id/lint`        | `{ path, content? }` → diagnostics for one file in project context |
+| GET    | `/ai/presets`                 | Provider presets (public)                           |
+| GET/PUT | `/ai/settings`               | Your AI configuration (key returned masked) / update it |
+| DELETE | `/ai/settings/key`            | Remove the stored API key                           |
+| POST   | `/ai/test`                    | Send a tiny prompt to verify the configuration       |
+| POST   | `/ai/chat`                    | `{ messages, context }` → assistant reply (502/504 on provider errors) |
+| POST   | `/ai/complete`                | `{ language, path, prefix, suffix }` → inline completion |
 
 Errors are always `{ "error": "...", "details"?: {...} }` with a meaningful status code
 (400 validation, 404 not found, 413 too large, 503 runtime unavailable).
@@ -201,6 +217,9 @@ The server reads these environment variables (see `server/.env.example`):
 | `COOKIE_SECURE`   | `false`               | Add `Secure` to the session cookie (HTTPS) |
 | `AUTH_RATE_LIMIT` | `30`                  | Login/signup attempts per IP per 10 min  |
 | `MAX_WORKSPACES_PER_USER` / `MAX_FILES_PER_WORKSPACE` / `MAX_FILE_SIZE` | `50` / `200` / `262144` | Workspace quotas |
+| `AI_SECRET`       | *(generated once, stored in the DB)* | Secret used to encrypt API keys at rest |
+| `AI_TIMEOUT_MS`   | `60000`               | Per-request timeout for LLM calls        |
+| `AI_RATE_LIMIT`   | `60`                  | AI requests per user per 10 minutes      |
 
 The client can point at a different API with `VITE_API_URL` (defaults to `/api`) and at a
 different Formspree form with `VITE_FORMSPREE_ENDPOINT` (see `client/.env.example`).
@@ -210,7 +229,9 @@ different Formspree form with `VITE_FORMSPREE_ENDPOINT` (see `client/.env.exampl
 Both workspaces use [Vitest](https://vitest.dev) with V8 coverage and **80 % thresholds for
 lines, branches, functions and statements** — `make test` fails if any of them drops below.
 
-- **Server** (`server/tests`): unit tests for every service (auth & sessions, path
+- **Server** (`server/tests`): unit tests for every service (AI settings encryption/validation,
+  every provider adapter's request/response shape, prompt building, chat/complete/test flows
+  with a mocked provider incl. 401/timeout/malformed replies, auth & sessions, path
   validation, the import scanner for every language, workspace/file storage incl. ownership
   isolation, quiz grading, snippets, stats, the language registry and every compiler-output
   parser, the project runner with an injected fake executor) plus integration tests against
@@ -221,6 +242,7 @@ lines, branches, functions and statements** — `make test` fails if any of them
   component and hook, including the full quiz flow, playground run/lint/share/load, the
   auth pages and route guards, the workspace list, the IDE (tree, tabs, create/rename/delete,
   save, run, guardrail display, lint) against an in-memory fake of the workspace API, the
+  AI assistant panel, markdown renderer, inline-completion provider and the Settings page, the
   Monaco layer, the Formspree contact form and routing (Monaco is swapped for a
   textarea-backed test double in jsdom).
 

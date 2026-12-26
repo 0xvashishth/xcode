@@ -35,6 +35,7 @@ describe('api client', () => {
         if (url.includes('templates')) return jsonResponse({ templates: [4] });
         if (url.includes('workspaces')) return jsonResponse({ workspaces: [5] });
         if (url.includes('auth/me')) return jsonResponse({ user: { id: 6 } });
+        if (url.includes('ai/presets')) return jsonResponse({ presets: [7] });
         return jsonResponse({ quizzes: [3] });
       }),
     );
@@ -43,6 +44,7 @@ describe('api client', () => {
     await expect(api.templates()).resolves.toEqual([4]);
     await expect(api.workspaces()).resolves.toEqual([5]);
     await expect(api.me()).resolves.toEqual({ id: 6 });
+    await expect(api.aiPresets()).resolves.toEqual([7]);
     await expect(api.quizzes()).resolves.toEqual([3]);
     expect(fetch).toHaveBeenLastCalledWith('/api/quizzes', expect.anything());
     await api.attempts('a b');
@@ -72,6 +74,13 @@ describe('api client', () => {
     await api.signup({});
     await api.login({});
     await api.logout();
+    await api.logoutAll();
+    await api.aiSettings();
+    await api.saveAiSettings({ model: 'm' });
+    await api.clearAiKey();
+    await api.aiTest();
+    await api.aiChat({ messages: [] });
+    await api.aiComplete({ prefix: 'x' });
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
       '/api/quizzes/c%2B%2B',
       '/api/quizzes/c%2B%2B/submit',
@@ -93,7 +102,16 @@ describe('api client', () => {
       '/api/auth/signup',
       '/api/auth/login',
       '/api/auth/logout',
+      '/api/auth/logout-all',
+      '/api/ai/settings',
+      '/api/ai/settings',
+      '/api/ai/settings/key',
+      '/api/ai/test',
+      '/api/ai/chat',
+      '/api/ai/complete',
     ]);
+    expect(fetchMock.mock.calls[22][1].method).toBe('PUT');
+    expect(fetchMock.mock.calls[23][1].method).toBe('DELETE');
     expect(fetchMock.mock.calls[7][1].method).toBe('PATCH');
     expect(fetchMock.mock.calls[8][1].method).toBe('DELETE');
     expect(fetchMock.mock.calls[10][1].method).toBe('PUT');

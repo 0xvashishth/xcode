@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/auth.jsx';
 import { AuthPage } from './pages/AuthPage.jsx';
 import { Workspaces } from './pages/Workspaces.jsx';
+import { Settings } from './pages/Settings.jsx';
 import { Navbar } from './components/Navbar.jsx';
 import { Footer } from './components/Footer.jsx';
 import { ContactModal } from './components/ContactModal.jsx';
@@ -83,6 +84,7 @@ export default function App() {
             <Route path="/signup" element={<RedirectIfAuthed><AuthPage mode="signup" /></RedirectIfAuthed>} />
             <Route path="/workspaces" element={<RequireAuth><Workspaces /></RequireAuth>} />
             <Route path="/workspaces/:id" element={<RequireAuth><Workspace /></RequireAuth>} />
+            <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

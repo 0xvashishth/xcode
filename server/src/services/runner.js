@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { badRequest, unavailable, unprocessable } from '../errors.js';
@@ -179,14 +179,32 @@ export function createRunner({
     return runtimeProbe;
   }
 
-  /** Does the installed Node support `--permission`? Probed once, lazily. */
+  /**
+   * Does the installed Node support `--permission` *and* can it run a script from a
+   * directory allowed with `--allow-fs-read`? Probed once, lazily, by executing a real
+   * file (a bare `-e 1` passes even on platforms where path resolution then breaks).
+   */
   function supportsNodePermission() {
     if (!nodePermissionProbe) {
-      nodePermissionProbe = exec('node', ['--permission', `--allow-fs-read=${tmpDir}`, '-e', '1'], { timeoutMs: 10000 })
-        .then((r) => r.exitCode === 0)
-        .catch(() => false);
+      nodePermissionProbe = (async () => {
+        const probeDir = await realpath(await mkdtemp(path.join(await ensureTmpDir(), 'probe-')));
+        try {
+          const script = path.join(probeDir, 'probe.js');
+          await writeFile(script, 'process.stdout.write("permission-ok")', { encoding: 'utf8', mode: 0o600 });
+          const r = await exec('node', [...nodePermissionFlags(probeDir, true), script], { cwd: probeDir, timeoutMs: 10000 });
+          return r.exitCode === 0 && r.stdout.includes('permission-ok');
+        } finally {
+          await rm(probeDir, { recursive: true, force: true });
+        }
+      })().catch(() => false);
     }
     return nodePermissionProbe;
+  }
+
+  /** Create the temp root (0700) and return its canonical path (macOS: /tmp -> /private/tmp). */
+  async function ensureTmpDir() {
+    await mkdir(tmpDir, { recursive: true, mode: 0o700 });
+    return realpath(tmpDir);
   }
 
   function listLanguages() {
@@ -212,8 +230,9 @@ export function createRunner({
    * Returns the spec context used by compile/run/lint commands.
    */
   async function materialize(spec, files, entry) {
-    await mkdir(tmpDir, { recursive: true, mode: 0o700 });
-    const workDir = await mkdtemp(path.join(tmpDir, 'run-'));
+    const root = await ensureTmpDir();
+    // Canonical path: tools (Python's realpath, Node's permission model) see the same string we strip/allow.
+    const workDir = await realpath(await mkdtemp(path.join(root, 'run-')));
     const wsDir = path.join(workDir, 'ws');
     const outDir = path.join(workDir, 'out');
     await mkdir(wsDir, { mode: 0o700 });
@@ -243,7 +262,7 @@ export function createRunner({
       workDir,
       wsDir,
       outDir,
-      tmpDir,
+      tmpDir: root,
       sources,
       entryRel,
       pythonGuard: PYTHON_GUARD,

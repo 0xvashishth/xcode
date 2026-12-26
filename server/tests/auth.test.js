@@ -117,6 +117,11 @@ describe('auth middleware helpers', () => {
     limiter.reset();
     expect(call('1')).toBeUndefined();
     expect(call(undefined)).toBeUndefined();
+    const perUser = createRateLimiter({ limit: 1, keyFn: (req) => `user:${req.user.id}` });
+    let err;
+    perUser({ user: { id: 1 } }, { set: () => {} }, (e) => (err = e));
+    perUser({ user: { id: 1 } }, { set: () => {} }, (e) => (err = e));
+    expect(err?.status).toBe(429);
   });
 });
 

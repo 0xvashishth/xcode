@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useRef, forwardRef, useCallback } from 
 import Editor from '@monaco-editor/react';
 import '../../lib/monaco/index.js';
 import { setupMonaco, diagnosticsToMarkers, markerToProblem, MARKER_OWNER } from '../../lib/monaco/setup.js';
+import { setInlineCompletionHandler } from '../../lib/monaco/inlineCompletions.js';
 import { LANGUAGES } from '../../lib/languages.js';
 import { Loader } from '../Loader.jsx';
 
@@ -12,7 +13,7 @@ const MONACO_LANGUAGE_IDS = [...new Set(LANGUAGES.map((l) => l.monaco))];
  * and an imperative handle for toolbar actions (format, find, go to line…).
  */
 export const CodeEditor = forwardRef(function CodeEditor(
-  { value, onChange, language, path, theme, fontSize, minimap = true, wordWrap = false, diagnostics = [], onRun, onSave, onCursorChange, onProblemsChange, height = '100%' },
+  { value, onChange, language, path, theme, fontSize, minimap = true, wordWrap = false, diagnostics = [], onRun, onSave, onCursorChange, onProblemsChange, inlineCompletion = null, height = '100%' },
   ref,
 ) {
   const editorRef = useRef(null);
@@ -52,6 +53,12 @@ export const CodeEditor = forwardRef(function CodeEditor(
     editor.focus();
   };
 
+  // AI ghost-text: install (or remove) the page's completion handler.
+  useEffect(() => {
+    setInlineCompletionHandler(inlineCompletion);
+    return () => setInlineCompletionHandler(null);
+  }, [inlineCompletion]);
+
   // Push server diagnostics into the model as markers.
   useEffect(() => {
     const monaco = monacoRef.current;
@@ -74,6 +81,27 @@ export const CodeEditor = forwardRef(function CodeEditor(
     },
     focus: () => editorRef.current?.focus(),
     getEditor: () => editorRef.current,
+    /** Text currently selected in the editor ('' when nothing is selected). */
+    getSelection: () => {
+      const editor = editorRef.current;
+      const model = editor?.getModel();
+      const selection = editor?.getSelection?.();
+      if (!model || !selection || typeof model.getValueInRange !== 'function') return '';
+      return model.getValueInRange(selection) ?? '';
+    },
+    /** Insert text at the cursor (replacing the selection, if any). */
+    insertText: (text) => {
+      const editor = editorRef.current;
+      if (!editor) return false;
+      const selection = editor.getSelection?.();
+      const position = editor.getPosition?.();
+      const monaco = monacoRef.current;
+      const range = selection ?? (position && monaco ? new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column) : null);
+      if (!range) return false;
+      editor.executeEdits('ai-assistant', [{ range, text, forceMoveMarkers: true }]);
+      editor.focus();
+      return true;
+    },
   }));
 
   return (
@@ -122,6 +150,7 @@ export const CodeEditor = forwardRef(function CodeEditor(
         renderWhitespace: 'selection',
         lightbulb: { enabled: 'on' },
         inlayHints: { enabled: 'on' },
+        inlineSuggest: { enabled: true, showToolbar: 'onHover' },
         stickyScroll: { enabled: true },
         linkedEditing: true,
         occurrencesHighlight: 'singleFile',

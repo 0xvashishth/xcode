@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Logo } from './Logo.jsx';
-import { MenuIcon, XIcon, UserIcon, LogOutIcon, FolderIcon } from './Icons.jsx';
+import { MenuIcon, XIcon, UserIcon, LogOutIcon, FolderIcon, SettingsIcon } from './Icons.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import './Navbar.css';
 
@@ -99,6 +99,9 @@ export function Navbar({ onContact }) {
                 <div className="user-menu-pop card" role="menu">
                   <Link to="/workspaces" role="menuitem" className="user-menu-item">
                     <FolderIcon width={15} height={15} /> My workspaces
+                  </Link>
+                  <Link to="/settings" role="menuitem" className="user-menu-item">
+                    <SettingsIcon width={15} height={15} /> Settings
                   </Link>
                   <button type="button" role="menuitem" className="user-menu-item" onClick={signOut}>
                     <LogOutIcon width={15} height={15} /> Log out

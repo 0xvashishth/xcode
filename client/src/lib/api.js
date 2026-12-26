@@ -79,4 +79,14 @@ export const api = {
   deletePath: (id, path, opts) => request(`/workspaces/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`, { method: 'DELETE', ...opts }),
   runWorkspace: (id, payload, opts) => request(`/workspaces/${encodeURIComponent(id)}/run`, { method: 'POST', body: payload, ...opts }),
   lintWorkspace: (id, payload, opts) => request(`/workspaces/${encodeURIComponent(id)}/lint`, { method: 'POST', body: payload, ...opts }),
+  logoutAll: (opts) => request('/auth/logout-all', { method: 'POST', ...opts }),
+
+  // ── AI assistant ───────────────────────────────────────────
+  aiPresets: (opts) => request('/ai/presets', opts).then((d) => d.presets),
+  aiSettings: (opts) => request('/ai/settings', opts),
+  saveAiSettings: (payload, opts) => request('/ai/settings', { method: 'PUT', body: payload, ...opts }),
+  clearAiKey: (opts) => request('/ai/settings/key', { method: 'DELETE', ...opts }),
+  aiTest: (opts) => request('/ai/test', { method: 'POST', body: {}, ...opts }),
+  aiChat: (payload, opts) => request('/ai/chat', { method: 'POST', body: payload, ...opts }),
+  aiComplete: (payload, opts) => request('/ai/complete', { method: 'POST', body: payload, ...opts }),
 };

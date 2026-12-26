@@ -113,6 +113,7 @@ describe('route guards', () => {
     expect(within(nav).getByRole('link', { name: 'Workspaces' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /grace/ }));
     expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Settings/ })).toHaveAttribute('href', '/settings');
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /grace/ }));

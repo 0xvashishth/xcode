@@ -9,6 +9,7 @@ import { EditorSettings, ShortcutsPopover, DEFAULT_SETTINGS, SHORTCUTS } from '.
 import { __test as monacoReact } from '@monaco-editor/react';
 import { resetMonacoSetup } from '../../lib/monaco/setup.js';
 import { resetCompletionRegistry } from '../../lib/monaco/completions.js';
+import { provideInlineCompletions, resetInlineCompletions } from '../../lib/monaco/inlineCompletions.js';
 
 describe('OutputPanel', () => {
   it('shows the idle hint', () => {
@@ -106,6 +107,31 @@ describe('CodeEditor', () => {
     rerender(<CodeEditor value="x" onChange={() => {}} language="c" theme="vs" fontSize={14} onCursorChange={onCursorChange} onProblemsChange={onProblemsChange} diagnostics={diagnostics} />);
     await waitFor(() => expect(onProblemsChange).toHaveBeenLastCalledWith([expect.objectContaining({ line: 1, column: 5, severity: 'error', message: 'bad' })]));
     expect(monacoReact.lastMonaco.editor.setModelMarkers).toHaveBeenCalledWith(expect.anything(), 'xcode-lint', expect.any(Array));
+  });
+
+  it('reads the selection, inserts text and installs the inline completion handler', async () => {
+    resetInlineCompletions();
+    const ref = createRef();
+    const handler = vi.fn(async () => 'ghost');
+    const { rerender } = render(<CodeEditor ref={ref} value="x" onChange={() => {}} language="python" theme="vs" fontSize={14} inlineCompletion={handler} />);
+    const editor = monacoReact.lastEditor;
+    expect(ref.current.getSelection()).toBe('def');
+    expect(ref.current.insertText('NEW')).toBe(true);
+    expect(editor.executeEdits).toHaveBeenCalledWith('ai-assistant', [expect.objectContaining({ text: 'NEW', forceMoveMarkers: true })]);
+    editor.getSelection.mockReturnValueOnce(null);
+    expect(ref.current.insertText('AT-CURSOR')).toBe(true);
+    expect(editor.executeEdits).toHaveBeenLastCalledWith('ai-assistant', [expect.objectContaining({ range: expect.objectContaining({ startLineNumber: 2, startColumn: 5 }) })]);
+    editor.getSelection.mockReturnValueOnce(null);
+    editor.getPosition.mockReturnValueOnce(null);
+    expect(ref.current.insertText('nowhere')).toBe(false);
+    editor.getSelection.mockReturnValueOnce(null);
+    expect(ref.current.getSelection()).toBe('');
+
+    const model = editor.getModel();
+    const result = await provideInlineCompletions(monacoReact.lastMonaco, model, { lineNumber: 2, column: 5 }, { isCancellationRequested: false, onCancellationRequested: () => {} });
+    expect(result.items[0].insertText).toBe('ghost');
+    rerender(<CodeEditor ref={ref} value="x" onChange={() => {}} language="python" theme="vs" fontSize={14} inlineCompletion={null} />);
+    expect(await provideInlineCompletions(monacoReact.lastMonaco, model, { lineNumber: 2, column: 5 }, { isCancellationRequested: false, onCancellationRequested: () => {} })).toEqual({ items: [] });
   });
 
   it('exposes editor actions through the ref', () => {

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithProviders, mockFetch, SAMPLE_QUIZZES, SAMPLE_QUIZ, SAMPLE_LANGUAGES } from '../test/utils.jsx';
+import { renderWithProviders, mockFetch, SAMPLE_QUIZZES, SAMPLE_QUIZ, SAMPLE_LANGUAGES, SAMPLE_USER } from '../test/utils.jsx';
 import { Landing } from './Landing.jsx';
 import { Quizzes } from './Quizzes.jsx';
 import { Quiz } from './Quiz.jsx';
@@ -336,6 +336,37 @@ describe('Playground page', () => {
     await waitFor(() => expect(screen.getAllByRole('status').some((el) => el.textContent.includes('not found'))).toBe(true));
   });
 
+  it('opens the AI assistant with the editor context and applies replies', async () => {
+    const fetchMock = playgroundRoutes({
+      '/ai/settings': { configured: true, enabled: true, inlineCompletions: true, model: 'm' },
+      'POST /ai/chat': { message: { role: 'assistant', content: 'Try this:\n```python\nprint("from ai")\n```' } },
+      'POST /ai/complete': { completion: 'ghost' },
+    });
+    renderWithProviders(<Playground />, { route: '/playground', path: '/playground/:snippetId?', user: SAMPLE_USER });
+    await waitFor(() => expect(languageSelect()).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /AI/ }));
+    expect(screen.getByTestId('ai-panel')).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem('xcode:assistant'))).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Explain' }));
+    expect(await screen.findByText('Try this:')).toBeInTheDocument();
+    const body = JSON.parse(fetchMock.mock.calls.find((c) => c[0] === '/api/ai/chat')[1].body);
+    expect(body.context).toMatchObject({ language: 'python', path: 'main.py', selection: 'def', diagnostics: [] });
+    expect(body.context.code).toContain('fib');
+    fireEvent.click(screen.getByText('Insert'));
+    expect(monacoReact.lastEditor.executeEdits).toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Replace file'));
+    expect(screen.getByTestId('monaco-editor').value).toBe('print("from ai")');
+    // inline completions are wired to the API when enabled in settings
+    const { provideInlineCompletions } = await import('../lib/monaco/inlineCompletions.js');
+    const { resetInlineCompletions } = await import('../lib/monaco/inlineCompletions.js');
+    const result = await provideInlineCompletions(monacoReact.lastMonaco, monacoReact.lastEditor.getModel(), { lineNumber: 2, column: 5 }, { isCancellationRequested: false, onCancellationRequested: () => {} });
+    expect(result.items[0].insertText).toBe('ghost');
+    expect(JSON.parse(fetchMock.mock.calls.find((c) => c[0] === '/api/ai/complete')[1].body)).toMatchObject({ language: 'python', path: 'main.py' });
+    resetInlineCompletions();
+    fireEvent.click(screen.getByLabelText('Close assistant'));
+    expect(screen.queryByTestId('ai-panel')).toBeNull();
+  });
+
   it('toggles fullscreen', async () => {
     playgroundRoutes();
     const requestFullscreen = vi.fn();
@@ -382,6 +413,6 @@ describe('NotFound & App', () => {
     fireEvent.click(within(nav).getByRole('link', { name: 'Features' }));
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
     fireEvent.click(within(nav).getByRole('link', { name: 'Playground' }));
-    expect(await screen.findByLabelText('Language', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Language', {}, { timeout: 15000 })).toBeInTheDocument();
   });
 });

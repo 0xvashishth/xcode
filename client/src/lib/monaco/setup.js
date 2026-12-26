@@ -1,5 +1,6 @@
 import { registerThemes } from './themes.js';
 import { registerCompletions } from './completions.js';
+import { registerInlineCompletions } from './inlineCompletions.js';
 
 export const MARKER_OWNER = 'xcode-lint';
 
@@ -44,6 +45,7 @@ export function setupMonaco(monaco, languageIds = []) {
   configured = true;
   registerThemes(monaco);
   registerCompletions(monaco, languageIds);
+  registerInlineCompletions(monaco);
 
   const ts = monaco.languages.typescript;
   if (ts) {
