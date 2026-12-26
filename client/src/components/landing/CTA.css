@@ -1,0 +1,44 @@
+.cta-section {
+  padding-top: 2rem;
+}
+
+.cta {
+  position: relative;
+  text-align: center;
+  padding: 4rem 2rem;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 60, 240, 0.35);
+  background: linear-gradient(135deg, rgba(255, 60, 240, 0.12), rgba(124, 58, 237, 0.12), rgba(34, 211, 238, 0.08));
+  background-size: 200% 200%;
+  animation: gradient-shift 10s ease infinite;
+  overflow: hidden;
+}
+
+.cta-glow {
+  position: absolute;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 60, 240, 0.35), transparent 65%);
+  top: -200px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.cta h2 {
+  position: relative;
+  font-size: clamp(1.8rem, 3.5vw, 2.6rem);
+  margin-bottom: 0.8rem;
+}
+
+.cta p {
+  position: relative;
+  color: var(--muted);
+  margin-bottom: 2rem;
+  font-size: 1.05rem;
+}
+
+.cta .btn {
+  position: relative;
+}

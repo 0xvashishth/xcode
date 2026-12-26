@@ -1,0 +1,27 @@
+{
+  "name": "xcode",
+  "version": "2.0.0",
+  "private": true,
+  "description": "xcode - online code editor, compiler and quiz platform (React + Vite + Node + SQLite)",
+  "type": "module",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c magenta,cyan \"npm run dev --workspace=server\" \"npm run dev --workspace=client\"",
+    "build": "npm run build --workspace=client",
+    "start": "npm run start --workspace=server",
+    "test": "npm run test --workspace=server && npm run test --workspace=client",
+    "test:coverage": "npm run test:coverage --workspace=server && npm run test:coverage --workspace=client",
+    "test:watch": "concurrently -k -n server,client -c magenta,cyan \"npm run test:watch --workspace=server\" \"npm run test:watch --workspace=client\"",
+    "lint": "npm run lint --workspace=server && npm run lint --workspace=client",
+    "seed": "npm run seed --workspace=server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
