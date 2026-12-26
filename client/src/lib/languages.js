@@ -237,3 +237,45 @@ export function getLanguage(id) {
 export function hasNativeDiagnostics(id) {
   return id === 'javascript' || id === 'typescript';
 }
+
+/** File extensions (lower-case) → language id, mirroring the server registry. */
+export const EXTENSION_LANGUAGES = {
+  c: 'c', h: 'c',
+  cpp: 'cpp', cc: 'cpp', cxx: 'cpp', hpp: 'cpp', hh: 'cpp',
+  py: 'python',
+  js: 'javascript', mjs: 'javascript', cjs: 'javascript',
+  ts: 'typescript', mts: 'typescript',
+  php: 'php',
+  java: 'java',
+  go: 'go',
+  rs: 'rust',
+  rb: 'ruby',
+  sh: 'bash', bash: 'bash',
+  pl: 'perl', pm: 'perl',
+  lua: 'lua',
+  r: 'r',
+};
+
+const EXTRA_MONACO = { json: 'json', md: 'markdown', html: 'html', css: 'css', txt: 'plaintext', yml: 'yaml', yaml: 'yaml', xml: 'xml', sql: 'sql' };
+
+/** Language config for a workspace file path (null for non-code files). */
+export function languageForPath(path) {
+  const base = String(path ?? '').split('/').pop() ?? '';
+  const i = base.lastIndexOf('.');
+  if (i <= 0) return null;
+  const id = EXTENSION_LANGUAGES[base.slice(i + 1).toLowerCase()];
+  return id ? LANGUAGES.find((l) => l.id === id) : null;
+}
+
+/** Monaco language id for any file (falls back to plaintext). */
+export function monacoLanguageForPath(path) {
+  const language = languageForPath(path);
+  if (language) return language.monaco;
+  const ext = String(path ?? '').split('.').pop()?.toLowerCase() ?? '';
+  return EXTRA_MONACO[ext] ?? 'plaintext';
+}
+
+/** Can this file be executed as an entry point? */
+export function isRunnable(path) {
+  return languageForPath(path) !== null;
+}

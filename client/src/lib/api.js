@@ -19,6 +19,7 @@ export async function request(path, { method = 'GET', body, signal } = {}) {
     response = await fetch(`${API_BASE}${path}`, {
       method,
       signal,
+      credentials: 'include',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -57,4 +58,25 @@ export const api = {
   stats: (opts) => request('/stats', opts),
   saveSnippet: (payload, opts) => request('/snippets', { method: 'POST', body: payload, ...opts }),
   snippet: (id, opts) => request(`/snippets/${encodeURIComponent(id)}`, opts),
+
+  // ── auth ───────────────────────────────────────────────────
+  me: (opts) => request('/auth/me', opts).then((d) => d.user),
+  signup: (payload, opts) => request('/auth/signup', { method: 'POST', body: payload, ...opts }),
+  login: (payload, opts) => request('/auth/login', { method: 'POST', body: payload, ...opts }),
+  logout: (opts) => request('/auth/logout', { method: 'POST', ...opts }),
+
+  // ── workspaces ─────────────────────────────────────────────
+  templates: (opts) => request('/workspaces/templates', opts).then((d) => d.templates),
+  workspaces: (opts) => request('/workspaces', opts).then((d) => d.workspaces),
+  createWorkspace: (payload, opts) => request('/workspaces', { method: 'POST', body: payload, ...opts }),
+  workspace: (id, opts) => request(`/workspaces/${encodeURIComponent(id)}`, opts),
+  updateWorkspace: (id, payload, opts) => request(`/workspaces/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload, ...opts }),
+  deleteWorkspace: (id, opts) => request(`/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE', ...opts }),
+  readFile: (id, path, opts) => request(`/workspaces/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`, opts),
+  saveFile: (id, payload, opts) => request(`/workspaces/${encodeURIComponent(id)}/files`, { method: 'PUT', body: payload, ...opts }),
+  createFolder: (id, path, opts) => request(`/workspaces/${encodeURIComponent(id)}/folders`, { method: 'POST', body: { path }, ...opts }),
+  movePath: (id, payload, opts) => request(`/workspaces/${encodeURIComponent(id)}/files/move`, { method: 'POST', body: payload, ...opts }),
+  deletePath: (id, path, opts) => request(`/workspaces/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`, { method: 'DELETE', ...opts }),
+  runWorkspace: (id, payload, opts) => request(`/workspaces/${encodeURIComponent(id)}/run`, { method: 'POST', body: payload, ...opts }),
+  lintWorkspace: (id, payload, opts) => request(`/workspaces/${encodeURIComponent(id)}/lint`, { method: 'POST', body: payload, ...opts }),
 };

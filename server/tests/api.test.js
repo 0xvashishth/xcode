@@ -21,6 +21,7 @@ describe('API', () => {
       expect(res.body.status).toBe('ok');
       expect(typeof res.body.uptime).toBe('number');
       expect(res.headers['x-powered-by']).toBeUndefined();
+      expect(res.headers['access-control-allow-credentials']).toBe('true');
     });
   });
 
@@ -169,7 +170,7 @@ describe('API', () => {
     it('rejects oversized bodies', async () => {
       const res = await request(app)
         .post('/api/snippets')
-        .send({ language: 'c', code: 'x'.repeat(300 * 1024) });
+        .send({ language: 'c', code: 'x'.repeat(1100 * 1024) });
       expect(res.status).toBe(413);
     });
 

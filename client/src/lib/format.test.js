@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { formatDate, formatDuration, formatNumber, percentage, pluralize } from './format.js';
-import { DEFAULT_LANGUAGE, FONT_SIZES, LANGUAGES, getLanguage, hasNativeDiagnostics } from './languages.js';
+import { DEFAULT_LANGUAGE, FONT_SIZES, LANGUAGES, getLanguage, hasNativeDiagnostics, languageForPath, monacoLanguageForPath, isRunnable } from './languages.js';
 
 describe('format helpers', () => {
   it('formats durations', () => {
@@ -40,6 +40,20 @@ describe('language config', () => {
     expect(hasNativeDiagnostics('typescript')).toBe(true);
     expect(hasNativeDiagnostics('javascript')).toBe(true);
     expect(hasNativeDiagnostics('c')).toBe(false);
+  });
+
+  it('maps file paths to languages', () => {
+    expect(languageForPath('src/Main.JAVA').id).toBe('java');
+    expect(languageForPath('lib/x.hpp').id).toBe('cpp');
+    expect(languageForPath('README')).toBeNull();
+    expect(languageForPath('.env')).toBeNull();
+    expect(languageForPath(undefined)).toBeNull();
+    expect(monacoLanguageForPath('a.sh')).toBe('shell');
+    expect(monacoLanguageForPath('a.md')).toBe('markdown');
+    expect(monacoLanguageForPath('a.unknown')).toBe('plaintext');
+    expect(monacoLanguageForPath('Makefile')).toBe('plaintext');
+    expect(isRunnable('main.py')).toBe(true);
+    expect(isRunnable('notes.txt')).toBe(false);
   });
 
   it('falls back to the default language', () => {

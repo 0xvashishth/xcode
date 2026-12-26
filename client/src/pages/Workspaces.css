@@ -1,0 +1,89 @@
+.ws-create {
+  display: grid;
+  grid-template-columns: 1fr 220px auto;
+  gap: 1rem;
+  align-items: end;
+  padding: 1.25rem;
+  margin-bottom: 2rem;
+}
+
+.ws-create .field {
+  margin-bottom: 0;
+}
+
+.ws-empty {
+  text-align: center;
+  padding: 2rem;
+}
+
+.ws-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem;
+}
+
+.ws-card {
+  display: flex;
+  align-items: center;
+  padding: 0.5rem 0.75rem 0.5rem 0.5rem;
+}
+
+.ws-card-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.75rem;
+  min-width: 0;
+}
+
+.ws-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: rgba(124, 108, 255, 0.12);
+  color: #b3a9ff;
+  flex: 0 0 auto;
+}
+
+.ws-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.ws-card-body strong {
+  font-size: 1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-arrow {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.ws-delete {
+  color: var(--muted);
+  border-color: transparent;
+  background: transparent;
+}
+
+.ws-delete:hover {
+  color: var(--red);
+}
+
+@media (max-width: 800px) {
+  .ws-create,
+  .ws-grid {
+    grid-template-columns: 1fr;
+  }
+}

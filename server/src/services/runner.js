@@ -2,10 +2,16 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { badRequest, unavailable } from '../errors.js';
-import { LANGUAGES, describeLanguage } from './languages.js';
+import { fileURLToPath } from 'node:url';
+import { badRequest, unavailable, unprocessable } from '../errors.js';
+import { LANGUAGES, describeLanguage, languageForPath } from './languages.js';
+import { normalizeWorkspacePath, dirname, extension } from './paths.js';
+import { scanWorkspace, describeViolations } from './importScanner.js';
 
 export { LANGUAGES };
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const PYTHON_GUARD = path.resolve(__dirname, '..', 'sandbox', 'python_guard.py');
 
 /** Locate an executable on PATH. Returns the full path or null. */
 export function findExecutable(name, pathEnv = process.env.PATH ?? '') {
@@ -97,6 +103,12 @@ function sandboxEnv() {
   };
 }
 
+/** Flags that confine a Node.js program's file-system access to the workspace. */
+export function nodePermissionFlags(wsDir, supported) {
+  if (!supported) return [];
+  return ['--permission', `--allow-fs-read=${wsDir}`, `--allow-fs-write=${wsDir}`];
+}
+
 /**
  * Create a code runner bound to a configuration.
  * @param {object} options
@@ -106,6 +118,7 @@ function sandboxEnv() {
  * @param {number} [options.maxCodeLength] max source size accepted
  * @param {Function} [options.exec]        injectable executor (tests)
  * @param {Function} [options.locate]      injectable executable locator (tests)
+ * @param {boolean}  [options.nodePermission] force the Node permission model on/off (auto-detected by default)
  */
 export function createRunner({
   tmpDir = path.join(process.cwd(), 'tmp'),
@@ -114,8 +127,10 @@ export function createRunner({
   maxCodeLength = 65536,
   exec = execute,
   locate = findExecutable,
+  nodePermission,
 } = {}) {
   const availability = new Map();
+  let nodePermissionProbe = nodePermission === undefined ? null : Promise.resolve(Boolean(nodePermission));
 
   function isAvailable(languageId) {
     if (!availability.has(languageId)) {
@@ -126,56 +141,116 @@ export function createRunner({
     return availability.get(languageId);
   }
 
+  /** Does the installed Node support `--permission`? Probed once, lazily. */
+  function supportsNodePermission() {
+    if (!nodePermissionProbe) {
+      nodePermissionProbe = exec('node', ['--permission', `--allow-fs-read=${tmpDir}`, '-e', '1'], { timeoutMs: 10000 })
+        .then((r) => r.exitCode === 0)
+        .catch(() => false);
+    }
+    return nodePermissionProbe;
+  }
+
   function listLanguages() {
     return Object.values(LANGUAGES).map((spec) => describeLanguage(spec, isAvailable(spec.id)));
   }
 
-  function validate({ language, code, stdin }) {
+  function requireLanguage(language) {
     if (typeof language !== 'string' || !LANGUAGES[language]) {
       throw badRequest(`Unsupported language "${language}". Supported: ${Object.keys(LANGUAGES).join(', ')}`);
     }
-    if (typeof code !== 'string' || code.trim().length === 0) {
+    return LANGUAGES[language];
+  }
+
+  function checkCode(code, { allowEmpty = false } = {}) {
+    if (typeof code !== 'string' || (!allowEmpty && code.trim().length === 0)) {
       throw badRequest('"code" must be a non-empty string');
     }
-    if (code.length > maxCodeLength) {
-      throw badRequest(`"code" exceeds the maximum size of ${maxCodeLength} bytes`);
-    }
-    if (stdin !== undefined && typeof stdin !== 'string') {
-      throw badRequest('"stdin" must be a string');
-    }
-    if (!isAvailable(language)) {
-      throw unavailable(`The ${LANGUAGES[language].label} runtime is not installed on this server`);
-    }
+    if (code.length > maxCodeLength) throw badRequest(`"code" exceeds the maximum size of ${maxCodeLength} bytes`);
   }
 
-  /** Create a work dir with the source file written; returns a context for the spec callbacks. */
-  async function prepare(spec, code) {
-    await mkdir(tmpDir, { recursive: true });
+  /**
+   * Write a workspace snapshot into a fresh, private (0700) directory.
+   * Returns the spec context used by compile/run/lint commands.
+   */
+  async function materialize(spec, files, entry) {
+    await mkdir(tmpDir, { recursive: true, mode: 0o700 });
     const workDir = await mkdtemp(path.join(tmpDir, 'run-'));
-    const source = path.join(workDir, spec.filename ?? `main.${spec.extension}`);
-    await writeFile(source, code, 'utf8');
-    const ctx = { source, binary: path.join(workDir, 'program'), workDir, tmpDir };
+    const wsDir = path.join(workDir, 'ws');
+    const outDir = path.join(workDir, 'out');
+    await mkdir(wsDir, { mode: 0o700 });
+    await mkdir(outDir, { mode: 0o700 });
+
+    const written = [];
+    for (const file of files) {
+      const rel = normalizeWorkspacePath(file.path);
+      const abs = path.join(wsDir, rel);
+      await mkdir(path.dirname(abs), { recursive: true, mode: 0o700 });
+      await writeFile(abs, file.content, { encoding: 'utf8', mode: 0o600 });
+      written.push(rel);
+    }
+
+    const entryRel = normalizeWorkspacePath(entry);
+    const source = path.join(wsDir, entryRel);
+    const exts = spec.sourceExtensions ?? [spec.extension];
+    const sources = written
+      .filter((rel) => exts.includes(extension(rel)))
+      .filter((rel) => !spec.sameDirectoryOnly || dirname(rel) === dirname(entryRel))
+      .map((rel) => path.join(wsDir, rel));
+    if (!sources.includes(source)) sources.unshift(source);
+
+    const ctx = {
+      source,
+      binary: path.join(workDir, 'program'),
+      workDir,
+      wsDir,
+      outDir,
+      tmpDir,
+      sources,
+      entryRel,
+      pythonGuard: PYTHON_GUARD,
+      nodeFlags: nodePermissionFlags(wsDir, await supportsNodePermission()),
+    };
     const env = spec.env ? spec.env(ctx) : {};
-    return { ctx, env, workDir };
+    return { ctx, env, workDir, wsDir };
   }
 
-  async function run({ language, code, stdin = '' }) {
-    validate({ language, code, stdin });
-    const spec = LANGUAGES[language];
-    const started = Date.now();
-    const { ctx, env, workDir } = await prepare(spec, code);
+  /**
+   * Run a multi-file project. `files` is a workspace snapshot, `entry` the
+   * file to execute. Imports are statically checked first; anything that
+   * reaches outside the workspace is rejected with a 422.
+   */
+  async function runProject({ language, files, entry, stdin = '' }) {
+    const resolvedLanguage = language ?? languageForPath(entry ?? '');
+    const spec = requireLanguage(resolvedLanguage);
+    if (!Array.isArray(files) || files.length === 0) throw badRequest('The workspace has no files to run');
+    if (stdin !== undefined && typeof stdin !== 'string') throw badRequest('"stdin" must be a string');
+    const entryRel = normalizeWorkspacePath(entry);
+    const entryFile = files.find((f) => f.path === entryRel);
+    if (!entryFile) throw badRequest(`Entry file "${entryRel}" does not exist in the workspace`);
+    checkCode(entryFile.content);
+    for (const f of files) checkCode(f.content, { allowEmpty: true });
+    if (!isAvailable(spec.id)) throw unavailable(`The ${spec.label} runtime is not installed on this server`);
 
+    const { violations } = scanWorkspace(files);
+    if (violations.length > 0) {
+      throw unprocessable(`Imports must stay inside your workspace:\n${describeViolations(violations)}`, { violations });
+    }
+
+    const started = Date.now();
+    const { ctx, env, workDir, wsDir } = await materialize(spec, files, entryRel);
     try {
       if (spec.compile) {
         const [cmd, args] = spec.compile(ctx);
-        const compiled = await exec(cmd, args, { cwd: workDir, timeoutMs: Math.max(timeoutMs, 15000), maxOutput, env });
+        const compiled = await exec(cmd, args, { cwd: wsDir, timeoutMs: Math.max(timeoutMs, 15000), maxOutput, env });
         if (compiled.exitCode !== 0) {
           return {
-            language,
+            language: spec.id,
+            entry: entryRel,
             phase: 'compile',
             ok: false,
-            stdout: stripPaths(compiled.stdout, workDir),
-            stderr: stripPaths(compiled.stderr, workDir),
+            stdout: stripPaths(compiled.stdout, wsDir),
+            stderr: stripPaths(compiled.stderr, wsDir),
             exitCode: compiled.exitCode,
             timedOut: compiled.timedOut,
             truncated: compiled.truncated,
@@ -185,9 +260,10 @@ export function createRunner({
       }
 
       const [cmd, args] = spec.run(ctx);
-      const result = await exec(cmd, args, { cwd: workDir, stdin, timeoutMs, maxOutput, env });
+      const result = await exec(cmd, args, { cwd: wsDir, stdin, timeoutMs, maxOutput, env });
       return {
-        language,
+        language: spec.id,
+        entry: entryRel,
         phase: 'run',
         ok: result.exitCode === 0 && !result.timedOut,
         stdout: result.stdout,
@@ -195,7 +271,7 @@ export function createRunner({
           result.timedOut
             ? `${result.stderr}\n[process killed: exceeded ${timeoutMs} ms time limit]`.trim()
             : result.stderr,
-          workDir,
+          wsDir,
         ),
         exitCode: result.exitCode,
         timedOut: result.timedOut,
@@ -207,39 +283,64 @@ export function createRunner({
     }
   }
 
+  /** Single-file convenience used by the playground. */
+  async function run({ language, code, stdin = '' }) {
+    const spec = requireLanguage(language);
+    checkCode(code);
+    const filename = spec.filename ?? `main.${spec.extension}`;
+    return runProject({ language: spec.id, files: [{ path: filename, content: code }], entry: filename, stdin });
+  }
+
   /**
-   * Syntax-check a program without running it.
+   * Syntax-check one file of a project without running it.
    * Returns `{ supported: false }` instead of failing when the toolchain is missing
    * or the language has no linter, so the editor can degrade gracefully.
    */
-  async function lint({ language, code }) {
-    if (typeof language !== 'string' || !LANGUAGES[language]) {
-      throw badRequest(`Unsupported language "${language}"`);
-    }
-    if (typeof code !== 'string') throw badRequest('"code" must be a string');
-    if (code.length > maxCodeLength) throw badRequest(`"code" exceeds the maximum size of ${maxCodeLength} bytes`);
+  async function lintProject({ language, files, path: target }) {
+    const targetRel = normalizeWorkspacePath(target);
+    const spec = requireLanguage(language ?? languageForPath(targetRel));
+    if (!Array.isArray(files)) throw badRequest('"files" must be an array');
+    const targetFile = files.find((f) => f.path === targetRel);
+    if (!targetFile) throw badRequest(`File "${targetRel}" does not exist in the workspace`);
+    for (const f of files) checkCode(f.content, { allowEmpty: true });
 
-    const spec = LANGUAGES[language];
     const started = Date.now();
-    if (!spec.lint || !isAvailable(language) || code.trim().length === 0) {
-      return { language, supported: Boolean(spec.lint) && isAvailable(language), diagnostics: [], durationMs: 0 };
+    const supported = Boolean(spec.lint) && isAvailable(spec.id);
+    if (!supported || targetFile.content.trim().length === 0) {
+      return { language: spec.id, path: targetRel, supported, diagnostics: [], durationMs: 0 };
     }
 
-    const { ctx, env, workDir } = await prepare(spec, code);
+    const { ctx, env, workDir, wsDir } = await materialize(spec, files, targetRel);
     try {
       const [cmd, args] = spec.lint.command(ctx);
-      const result = await exec(cmd, args, { cwd: workDir, timeoutMs: Math.max(timeoutMs, 15000), maxOutput, env });
-      const cleaned = { ...result, stdout: stripPaths(result.stdout, workDir), stderr: stripPaths(result.stderr, workDir) };
-      let diagnostics = spec.lint.parse(cleaned);
-      if (diagnostics.length === 0 && result.exitCode !== 0 && !result.timedOut) {
+      const result = await exec(cmd, args, { cwd: wsDir, timeoutMs: Math.max(timeoutMs, 15000), maxOutput, env });
+      const cleaned = { ...result, stdout: stripPaths(result.stdout, wsDir), stderr: stripPaths(result.stderr, wsDir) };
+      let diagnostics = spec.lint.parse(cleaned).filter((d) => !d.file || d.file === targetRel || d.file === path.basename(targetRel));
+      if (diagnostics.length === 0 && result.exitCode !== 0 && !result.timedOut && spec.lint.parse(cleaned).length === 0) {
         // The tool failed but we could not parse its output – surface it rather than hide it.
         diagnostics = [{ line: 1, column: 1, severity: 'error', message: (cleaned.stderr || cleaned.stdout).trim().split('\n')[0] || 'Syntax check failed', source: spec.id }];
       }
-      return { language, supported: true, diagnostics, timedOut: result.timedOut, durationMs: Date.now() - started };
+      return {
+        language: spec.id,
+        path: targetRel,
+        supported: true,
+        diagnostics: diagnostics.map(({ file: _file, ...d }) => d),
+        timedOut: result.timedOut,
+        durationMs: Date.now() - started,
+      };
     } finally {
       await rm(workDir, { recursive: true, force: true });
     }
   }
 
-  return { run, lint, listLanguages, isAvailable, languages: LANGUAGES };
+  /** Single-file lint used by the playground. */
+  async function lint({ language, code }) {
+    const spec = requireLanguage(language);
+    if (typeof code !== 'string') throw badRequest('"code" must be a string');
+    checkCode(code, { allowEmpty: true });
+    const filename = spec.filename ?? `main.${spec.extension}`;
+    return lintProject({ language: spec.id, files: [{ path: filename, content: code }], path: filename });
+  }
+
+  return { run, runProject, lint, lintProject, listLanguages, isAvailable, supportsNodePermission, languages: LANGUAGES };
 }

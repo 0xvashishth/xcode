@@ -32,11 +32,17 @@ describe('api client', () => {
       vi.fn(async (url) => {
         if (url.includes('languages')) return jsonResponse({ languages: [1] });
         if (url.includes('attempts')) return jsonResponse({ attempts: [2] });
+        if (url.includes('templates')) return jsonResponse({ templates: [4] });
+        if (url.includes('workspaces')) return jsonResponse({ workspaces: [5] });
+        if (url.includes('auth/me')) return jsonResponse({ user: { id: 6 } });
         return jsonResponse({ quizzes: [3] });
       }),
     );
     await expect(api.languages()).resolves.toEqual([1]);
     await expect(api.attempts('c', 5)).resolves.toEqual([2]);
+    await expect(api.templates()).resolves.toEqual([4]);
+    await expect(api.workspaces()).resolves.toEqual([5]);
+    await expect(api.me()).resolves.toEqual({ id: 6 });
     await expect(api.quizzes()).resolves.toEqual([3]);
     expect(fetch).toHaveBeenLastCalledWith('/api/quizzes', expect.anything());
     await api.attempts('a b');
@@ -52,6 +58,20 @@ describe('api client', () => {
     await api.saveSnippet({ language: 'c', code: 'x' });
     await api.lint({ language: 'c', code: 'x' });
     await api.stats();
+    await api.workspace(7);
+    await api.updateWorkspace(7, { name: 'n' });
+    await api.deleteWorkspace(7);
+    await api.readFile(7, 'a b/c.py');
+    await api.saveFile(7, { path: 'x', content: '' });
+    await api.createFolder(7, 'd');
+    await api.movePath(7, { from: 'a', to: 'b' });
+    await api.deletePath(7, 'd/e');
+    await api.runWorkspace(7, { entry: 'x' });
+    await api.lintWorkspace(7, { path: 'x' });
+    await api.createWorkspace({ name: 'n' });
+    await api.signup({});
+    await api.login({});
+    await api.logout();
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
       '/api/quizzes/c%2B%2B',
       '/api/quizzes/c%2B%2B/submit',
@@ -59,7 +79,25 @@ describe('api client', () => {
       '/api/snippets',
       '/api/lint',
       '/api/stats',
+      '/api/workspaces/7',
+      '/api/workspaces/7',
+      '/api/workspaces/7',
+      '/api/workspaces/7/files?path=a%20b%2Fc.py',
+      '/api/workspaces/7/files',
+      '/api/workspaces/7/folders',
+      '/api/workspaces/7/files/move',
+      '/api/workspaces/7/files?path=d%2Fe',
+      '/api/workspaces/7/run',
+      '/api/workspaces/7/lint',
+      '/api/workspaces',
+      '/api/auth/signup',
+      '/api/auth/login',
+      '/api/auth/logout',
     ]);
+    expect(fetchMock.mock.calls[7][1].method).toBe('PATCH');
+    expect(fetchMock.mock.calls[8][1].method).toBe('DELETE');
+    expect(fetchMock.mock.calls[10][1].method).toBe('PUT');
+    expect(JSON.parse(fetchMock.mock.calls[11][1].body)).toEqual({ path: 'd' });
   });
 
   it('throws ApiError with server message and details', async () => {

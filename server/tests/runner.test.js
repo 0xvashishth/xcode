@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LANGUAGES, createRunner, execute, findExecutable, stripPaths } from '../src/services/runner.js';
+import { LANGUAGES, createRunner, execute, findExecutable, nodePermissionFlags, stripPaths } from '../src/services/runner.js';
+import { TEMPLATES } from '../src/data/templates.js';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xcode-runner-'));
 
@@ -97,7 +98,7 @@ describe('createRunner (unit, fake exec)', () => {
   });
 
   it('validates input', async () => {
-    const runner = createRunner({ tmpDir, locate: () => null, maxCodeLength: 10 });
+    const runner = createRunner({ tmpDir, locate: () => null, maxCodeLength: 10, nodePermission: false });
     await expect(runner.run({ language: 'brainfuck', code: 'x' })).rejects.toMatchObject({ status: 400 });
     await expect(runner.run({ language: 42, code: 'x' })).rejects.toMatchObject({ status: 400 });
     await expect(runner.run({ language: 'c', code: '' })).rejects.toMatchObject({ status: 400 });
@@ -110,20 +111,22 @@ describe('createRunner (unit, fake exec)', () => {
 
   it('runs interpreted languages and cleans up the work dir', async () => {
     const exec = vi.fn(okExec);
-    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec });
+    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, nodePermission: false });
     const result = await runner.run({ language: 'python', code: 'print(1)', stdin: 'in' });
     expect(result).toMatchObject({ language: 'python', phase: 'run', ok: true, stdout: 'ok', exitCode: 0 });
     expect(exec).toHaveBeenCalledTimes(1);
     const [cmd, args, opts] = exec.mock.calls[0];
     expect(cmd).toBe('python3');
+    expect(args).toContain('-I');
     expect(args.at(-1)).toMatch(/main\.py$/);
+    expect(args.at(-3)).toMatch(/python_guard\.py$/);
     expect(opts.stdin).toBe('in');
     expect(fs.existsSync(opts.cwd)).toBe(false);
   });
 
   it('compiles before running compiled languages', async () => {
     const exec = vi.fn(okExec);
-    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, timeoutMs: 1000 });
+    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, timeoutMs: 1000, nodePermission: false });
     const result = await runner.run({ language: 'cpp', code: 'int main(){}' });
     expect(result.phase).toBe('run');
     expect(exec).toHaveBeenCalledTimes(2);
@@ -134,7 +137,7 @@ describe('createRunner (unit, fake exec)', () => {
 
   it('uses language-specific filenames and environment', async () => {
     const exec = vi.fn(okExec);
-    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec });
+    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, nodePermission: false });
     await runner.run({ language: 'java', code: 'class Main {}' });
     expect(exec.mock.calls[0][1].at(-1)).toMatch(/Main\.java$/);
     expect(exec.mock.calls[1][1]).toContain('Main');
@@ -142,6 +145,8 @@ describe('createRunner (unit, fake exec)', () => {
     const goCall = exec.mock.calls[2];
     expect(goCall[0]).toBe('go');
     expect(goCall[2].env.GOCACHE).toContain(tmpDir);
+    await runner.run({ language: 'javascript', code: '1' });
+    expect(exec.mock.calls[3][1]).not.toContain('--permission');
   });
 
   it('returns compile errors with paths stripped', async () => {
@@ -153,7 +158,7 @@ describe('createRunner (unit, fake exec)', () => {
       truncated: false,
       durationMs: 1,
     }));
-    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec });
+    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, nodePermission: false });
     const result = await runner.run({ language: 'c', code: 'nope' });
     expect(result).toMatchObject({ phase: 'compile', ok: false, exitCode: 1, stderr: 'main.c:1:1: error: boom' });
     expect(exec).toHaveBeenCalledTimes(1);
@@ -161,17 +166,102 @@ describe('createRunner (unit, fake exec)', () => {
 
   it('marks timed out runs', async () => {
     const exec = vi.fn(async () => ({ stdout: 'partial', stderr: '', exitCode: null, timedOut: true, truncated: false, durationMs: 1 }));
-    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, timeoutMs: 123 });
+    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, timeoutMs: 123, nodePermission: true });
     const result = await runner.run({ language: 'javascript', code: 'while(1){}' });
+    expect(exec.mock.calls[0][1].slice(0, 3)).toEqual(['--permission', expect.stringMatching(/^--allow-fs-read=/), expect.stringMatching(/^--allow-fs-write=/)]);
     expect(result.ok).toBe(false);
     expect(result.timedOut).toBe(true);
     expect(result.stderr).toContain('123 ms');
   });
 
-  it('uses defaults when no options are passed', () => {
+  it('uses defaults when no options are passed', async () => {
     const runner = createRunner();
     expect(runner.languages).toBe(LANGUAGES);
     expect(typeof runner.isAvailable('javascript')).toBe('boolean');
+    expect(typeof (await runner.supportsNodePermission())).toBe('boolean');
+    expect(nodePermissionFlags('/w', false)).toEqual([]);
+    expect(nodePermissionFlags('/w', true)).toEqual(['--permission', '--allow-fs-read=/w', '--allow-fs-write=/w']);
+  });
+
+  it('probes node permission support once and tolerates probe failures', async () => {
+    const exec = vi.fn(async (cmd, args) => ({ stdout: '', stderr: '', exitCode: args.includes('--permission') && args.includes('-e') ? 9 : 0, timedOut: false, truncated: false, durationMs: 1 }));
+    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec });
+    expect(await runner.supportsNodePermission()).toBe(false);
+    expect(await runner.supportsNodePermission()).toBe(false);
+    expect(exec).toHaveBeenCalledTimes(1);
+    const failing = createRunner({ tmpDir, locate: () => '/bin/x', exec: vi.fn(async () => { throw new Error('spawn failed'); }) });
+    expect(await failing.supportsNodePermission()).toBe(false);
+  });
+
+  describe('runProject (unit, fake exec)', () => {
+    it('validates the project input', async () => {
+      const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec: vi.fn(okExec), nodePermission: false });
+      await expect(runner.runProject({ language: 'c', files: [], entry: 'main.c' })).rejects.toMatchObject({ status: 400 });
+      await expect(runner.runProject({ files: [{ path: 'a.txt', content: 'x' }], entry: 'a.txt' })).rejects.toMatchObject({ status: 400 });
+      await expect(runner.runProject({ language: 'c', files: [{ path: 'a.c', content: 'x' }], entry: 'b.c' })).rejects.toMatchObject({ status: 400, message: /does not exist/ });
+      await expect(runner.runProject({ language: 'c', files: [{ path: 'a.c', content: '  ' }], entry: 'a.c' })).rejects.toMatchObject({ status: 400 });
+      await expect(runner.runProject({ language: 'c', files: [{ path: 'a.c', content: 'x' }], entry: 'a.c', stdin: 1 })).rejects.toMatchObject({ status: 400 });
+      await expect(runner.runProject({ language: 'c', files: [{ path: 'a.c', content: 'x' }, { path: 'b.c', content: 5 }], entry: 'a.c' })).rejects.toMatchObject({ status: 400 });
+      const offline = createRunner({ tmpDir, locate: () => null, exec: vi.fn(okExec), nodePermission: false });
+      await expect(offline.runProject({ language: 'c', files: [{ path: 'a.c', content: 'x' }], entry: 'a.c' })).rejects.toMatchObject({ status: 503 });
+    });
+
+    it('rejects projects whose imports escape the workspace before running anything', async () => {
+      const exec = vi.fn(okExec);
+      const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, nodePermission: false });
+      const files = [
+        { path: 'main.py', content: 'from .helpers import h' },
+        { path: 'helpers.py', content: 'from ..secrets import key' },
+        { path: 'native.c', content: '#include "/etc/passwd"' },
+      ];
+      const error = await runner.runProject({ files, entry: 'main.py' }).catch((e) => e);
+      expect(error.status).toBe(422);
+      expect(error.message).toMatch(/Imports must stay inside your workspace/);
+      expect(error.details.violations.map((v) => v.file)).toEqual(['helpers.py', 'native.c']);
+      expect(exec).not.toHaveBeenCalled();
+    });
+
+    it('materialises every file, compiles all sources and runs the entry', async () => {
+      const exec = vi.fn(async (cmd, args, { cwd }) => {
+        if (cmd === 'gcc') {
+          for (const src of args.filter((a) => a.endsWith('.c'))) expect(fs.existsSync(src)).toBe(true);
+          expect(fs.existsSync(path.join(cwd, 'lib', 'mathx.h'))).toBe(true);
+          expect((fs.statSync(cwd).mode & 0o777).toString(8)).toBe('700');
+        }
+        return okExec();
+      });
+      const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, nodePermission: false });
+      const result = await runner.runProject({ files: TEMPLATES.c.files, entry: 'main.c' });
+      expect(result).toMatchObject({ language: 'c', entry: 'main.c', phase: 'run', ok: true });
+      const gccArgs = exec.mock.calls[0][1];
+      expect(gccArgs.filter((a) => a.endsWith('.c')).map((a) => path.relative(exec.mock.calls[0][2].cwd, a)).sort()).toEqual(['lib/mathx.c', 'main.c']);
+      expect(fs.existsSync(exec.mock.calls[0][2].cwd)).toBe(false);
+    });
+
+    it('restricts Go to the entry directory and runs Java by class name', async () => {
+      const exec = vi.fn(okExec);
+      const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, nodePermission: false });
+      await runner.runProject({ files: [{ path: 'cmd/main.go', content: 'package main' }, { path: 'other/x.go', content: 'package other' }], entry: 'cmd/main.go' });
+      expect(exec.mock.calls[0][1].filter((a) => a.endsWith('.go'))).toHaveLength(1);
+      await runner.runProject({ files: TEMPLATES.java.files, entry: 'Main.java' });
+      expect(exec.mock.calls[2][1].filter((a) => a.endsWith('.java'))).toHaveLength(2);
+      expect(exec.mock.calls[3][1].at(-1)).toBe('Main');
+    });
+  });
+
+  describe('lintProject (unit, fake exec)', () => {
+    it('validates input and filters diagnostics to the requested file', async () => {
+      const exec = vi.fn(async (cmd, args, { cwd }) => ({ stdout: '', stderr: `${cwd}/lib/mathx.h:2:1: error: other\n${cwd}/main.c:3:4: warning: mine`, exitCode: 1, timedOut: false, truncated: false, durationMs: 1 }));
+      const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, nodePermission: false });
+      await expect(runner.lintProject({ files: 'no', path: 'main.c' })).rejects.toMatchObject({ status: 400 });
+      await expect(runner.lintProject({ files: [], path: 'main.c' })).rejects.toMatchObject({ status: 400, message: /does not exist/ });
+      await expect(runner.lintProject({ files: [{ path: 'x.unknownext', content: '' }], path: 'x.unknownext' })).rejects.toMatchObject({ status: 400 });
+      const result = await runner.lintProject({ files: TEMPLATES.c.files, path: 'main.c' });
+      expect(result.diagnostics).toEqual([{ line: 3, column: 4, severity: 'warning', message: 'mine', source: 'gcc' }]);
+      expect(result.path).toBe('main.c');
+      const empty = await runner.lintProject({ files: [{ path: 'a.py', content: '   ' }], path: 'a.py' });
+      expect(empty).toMatchObject({ supported: true, diagnostics: [] });
+    });
   });
 
   describe('lint', () => {
@@ -185,7 +275,7 @@ describe('createRunner (unit, fake exec)', () => {
     it('reports unsupported when the toolchain is missing and skips empty code', async () => {
       const exec = vi.fn(okExec);
       const offline = createRunner({ tmpDir, locate: () => null, exec });
-      expect(await offline.lint({ language: 'c', code: 'int main(){}' })).toEqual({ language: 'c', supported: false, diagnostics: [], durationMs: 0 });
+      expect(await offline.lint({ language: 'c', code: 'int main(){}' })).toEqual({ language: 'c', path: 'main.c', supported: false, diagnostics: [], durationMs: 0 });
       const online = createRunner({ tmpDir, locate: () => '/bin/x', exec });
       expect(await online.lint({ language: 'c', code: '   ' })).toMatchObject({ supported: true, diagnostics: [] });
       expect(exec).not.toHaveBeenCalled();
@@ -200,7 +290,7 @@ describe('createRunner (unit, fake exec)', () => {
         truncated: false,
         durationMs: 1,
       }));
-      const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec });
+      const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec, nodePermission: false });
       const result = await runner.lint({ language: 'c', code: 'int main( {' });
       expect(result.supported).toBe(true);
       expect(result.diagnostics).toEqual([{ line: 2, column: 3, severity: 'error', message: 'boom', source: 'gcc' }]);
@@ -272,6 +362,57 @@ describe('createRunner (integration with real toolchains)', () => {
       expect((await runner.run({ language: 'perl', code: 'print "perl ok\\n";' })).stdout).toBe('perl ok\n');
     }
   });
+
+  it.runIf(hasPy)('runs multi-file Python projects inside the sandbox guard', async () => {
+    const result = await runner.runProject({ files: TEMPLATES.python.files, entry: 'main.py', stdin: '' });
+    expect(result).toMatchObject({ ok: true, stdout: 'fib(10) = 55\nprimes: [2, 3, 5, 7, 11, 13, 17, 19]\n' });
+
+    const outside = await runner.runProject({ files: [{ path: 'main.py', content: 'print(open("/etc/hostname").read())' }], entry: 'main.py' });
+    expect(outside.ok).toBe(false);
+    expect(outside.stderr).toMatch(/xcode sandbox: access to '\/etc\/hostname' is outside your workspace/);
+
+    const parent = await runner.runProject({ files: [{ path: 'main.py', content: 'import os\nprint(os.listdir(".."))' }], entry: 'main.py' });
+    expect(parent.stderr).toMatch(/outside your workspace/);
+
+    const spawn = await runner.runProject({ files: [{ path: 'main.py', content: 'import subprocess\nsubprocess.run(["ls"])' }], entry: 'main.py' });
+    expect(spawn.stderr).toMatch(/'subprocess.Popen' is not allowed/);
+
+    const inside = await runner.runProject({
+      files: [{ path: 'main.py', content: 'import sys\nopen("note.txt", "w").write("saved")\nprint(open("note.txt").read(), sys.stdin.readline().strip())' }],
+      entry: 'main.py',
+      stdin: 'echo\n',
+    });
+    expect(inside).toMatchObject({ ok: true, stdout: 'saved echo\n' });
+
+    const crash = await runner.runProject({ files: [{ path: 'main.py', content: 'import helper\nhelper.boom()' }, { path: 'helper.py', content: 'def boom():\n    return 1 / 0' }], entry: 'main.py' });
+    expect(crash.exitCode).toBe(1);
+    expect(crash.stderr).not.toMatch(/python_guard|runpy/);
+    expect(crash.stderr).toMatch(/File "helper.py", line 2, in boom/);
+  });
+
+  it.runIf(hasJs)('runs multi-file Node projects with the permission model', async () => {
+    const supported = await runner.supportsNodePermission();
+    const result = await runner.runProject({ files: TEMPLATES.javascript.files, entry: 'index.js' });
+    expect(result).toMatchObject({ ok: true, stdout: 'Hello, xcode!\nmean of 1..5 = 3\n' });
+    const inside = await runner.runProject({ files: [{ path: 'main.js', content: 'const fs = require("fs"); fs.writeFileSync("o.txt", "x"); console.log(fs.readFileSync("o.txt", "utf8"))' }], entry: 'main.js' });
+    expect(inside).toMatchObject({ ok: true, stdout: 'x\n' });
+    if (supported) {
+      const outside = await runner.runProject({ files: [{ path: 'main.js', content: 'console.log(require("fs").readFileSync("/etc/hostname", "utf8"))' }], entry: 'main.js' });
+      expect(outside.ok).toBe(false);
+      expect(outside.stderr).toMatch(/Access to this API has been restricted/);
+    }
+  });
+
+  it.runIf(hasC && hasCpp)('compiles multi-file C and C++ projects', async () => {
+    expect(await runner.runProject({ files: TEMPLATES.c.files, entry: 'main.c' })).toMatchObject({ ok: true, stdout: 'square(7) = 49\n' });
+    expect(await runner.runProject({ files: TEMPLATES.cpp.files, entry: 'main.cpp' })).toMatchObject({ ok: true, stdout: 'area = 12.5664\n' });
+    const lint = await runner.lintProject({ files: TEMPLATES.c.files, path: 'main.c' });
+    expect(lint.diagnostics).toEqual([]);
+  });
+
+  it.runIf(runner.isAvailable('java'))('compiles multi-file Java projects', async () => {
+    expect(await runner.runProject({ files: TEMPLATES.java.files, entry: 'Main.java' })).toMatchObject({ ok: true, stdout: 'Hello, xcode from Java!\n' });
+  }, 30000);
 
   it.runIf(hasC && hasPy && hasJs)('lints with the real toolchains', async () => {
     const c = await runner.lint({ language: 'c', code: 'int main() { int x = 1 return 0; }' });

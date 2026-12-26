@@ -75,6 +75,20 @@ describe('Navbar', () => {
     await waitFor(() => expect(screen.queryByLabelText('Mobile')).toBeNull());
   });
 
+  it('shows login/signup links for anonymous users and a menu for signed-in users', async () => {
+    const { unmount } = renderWithProviders(<Navbar onContact={() => {}} />);
+    expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/signup');
+    expect(screen.queryByRole('link', { name: 'Workspaces' })).toBeNull();
+    unmount();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, text: async () => '{"ok":true}' })));
+    renderWithProviders(<Navbar onContact={() => {}} />, { user: { id: 1, username: 'grace', email: 'g@x.io' } });
+    expect(screen.getByRole('link', { name: 'Workspaces' })).toHaveAttribute('href', '/workspaces');
+    fireEvent.click(screen.getByRole('button', { name: /grace/ }));
+    expect(screen.getByRole('menuitem', { name: /My workspaces/ })).toHaveAttribute('href', '/workspaces');
+    fireEvent.click(screen.getByRole('menuitem', { name: /Log out/ }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /grace/ })).toBeNull());
+  });
+
   it('reacts to scrolling', () => {
     renderWithProviders(<Navbar onContact={() => {}} />);
     const header = document.querySelector('.navbar');

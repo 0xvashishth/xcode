@@ -180,6 +180,13 @@ describe('useDiagnostics', () => {
     await waitFor(() => expect(result.current.status).toBe('error'));
   });
 
+  it('accepts a custom lint function', async () => {
+    const lint = vi.fn(async () => ({ supported: true, diagnostics: [{ line: 1, column: 1, severity: 'warning', message: 'custom' }] }));
+    const { result } = renderHook(() => useDiagnostics({ language: 'c', code: 'x', delay: 1, lint }));
+    await waitFor(() => expect(result.current.diagnostics[0]?.message).toBe('custom'));
+    expect(lint).toHaveBeenCalledWith({ language: 'c', code: 'x' }, expect.objectContaining({ signal: expect.anything() }));
+  });
+
   it('ignores stale responses', async () => {
     let resolveFirst;
     const first = new Promise((resolve) => { resolveFirst = resolve; });

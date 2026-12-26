@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
 import { loadConfig } from '../src/config.js';
-import { HttpError, badRequest, notFound, unavailable } from '../src/errors.js';
+import { HttpError, badRequest, conflict, forbidden, notFound, tooMany, unauthorized, unavailable, unprocessable } from '../src/errors.js';
 
 describe('config', () => {
   it('uses sensible defaults', () => {
@@ -14,6 +14,7 @@ describe('config', () => {
     expect(cfg.maxCodeLength).toBe(65536);
     expect(cfg.tmpDir.endsWith('tmp')).toBe(true);
     expect(cfg.clientDist.endsWith(path.join('client', 'dist'))).toBe(true);
+    expect(cfg).toMatchObject({ sessionTtlDays: 30, cookieSecure: false, authRateLimit: 30, maxWorkspacesPerUser: 50, maxFilesPerWorkspace: 200, maxFileSize: 262144 });
   });
 
   it('reads overrides from the environment', () => {
@@ -26,6 +27,12 @@ describe('config', () => {
       MAX_CODE_LENGTH: '20',
       EXEC_TMP_DIR: '/tmp/x',
       CLIENT_DIST: '/srv/dist',
+      SESSION_TTL_DAYS: '7',
+      COOKIE_SECURE: 'true',
+      AUTH_RATE_LIMIT: '5',
+      MAX_WORKSPACES_PER_USER: '2',
+      MAX_FILES_PER_WORKSPACE: '3',
+      MAX_FILE_SIZE: '100',
     });
     expect(cfg).toMatchObject({
       env: 'test',
@@ -36,6 +43,12 @@ describe('config', () => {
       maxCodeLength: 20,
       tmpDir: '/tmp/x',
       clientDist: '/srv/dist',
+      sessionTtlDays: 7,
+      cookieSecure: true,
+      authRateLimit: 5,
+      maxWorkspacesPerUser: 2,
+      maxFilesPerWorkspace: 3,
+      maxFileSize: 100,
     });
   });
 });
@@ -52,5 +65,10 @@ describe('errors', () => {
     expect(notFound().message).toBe('Not found');
     expect(notFound('gone').status).toBe(404);
     expect(unavailable('u').status).toBe(503);
+    expect(unauthorized().status).toBe(401);
+    expect(forbidden().status).toBe(403);
+    expect(conflict('c').status).toBe(409);
+    expect(unprocessable('u', { a: 1 })).toMatchObject({ status: 422, details: { a: 1 } });
+    expect(tooMany().status).toBe(429);
   });
 });

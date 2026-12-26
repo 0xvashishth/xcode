@@ -32,13 +32,13 @@ const diag = (line, column, severity, message, source) => ({
 /** `file:line:col: severity: message` (gcc, g++, gofmt, luac, R) */
 export function parseGccStyle(text, source) {
   const out = [];
-  const re = /^(?:[^\s:]+):(\d+):(?:(\d+):)?\s*(?:(fatal error|error|warning|note):\s*)?(.+)$/;
+  const re = /^([^\s:]+):(\d+):(?:(\d+):)?\s*(?:(fatal error|error|warning|note):\s*)?(.+)$/;
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     const m = re.exec(line);
     if (!m) continue;
-    const severity = m[3] === 'fatal error' ? 'error' : (m[3] ?? 'error');
-    out.push(diag(m[1], m[2], severity, m[4], source));
+    const severity = m[4] === 'fatal error' ? 'error' : (m[4] ?? 'error');
+    out.push({ ...diag(m[2], m[3], severity, m[5], source), file: m[1] });
   }
   return out;
 }
@@ -83,7 +83,7 @@ export function parsePhp(text) {
 export function parseJavac(stderr) {
   const out = [];
   const lines = stderr.split('\n');
-  const re = /^[^\s:]+\.java:(\d+):\s*(error|warning):\s*(.+)$/;
+  const re = /^([^\s:]+\.java):(\d+):\s*(error|warning):\s*(.+)$/;
   for (let i = 0; i < lines.length; i += 1) {
     const m = re.exec(lines[i].trim());
     if (!m) continue;
@@ -94,7 +94,7 @@ export function parseJavac(stderr) {
         break;
       }
     }
-    out.push(diag(m[1], column, m[2], m[3], 'javac'));
+    out.push({ ...diag(m[2], column, m[3], m[4], 'javac'), file: m[1] });
   }
   return out;
 }
@@ -169,8 +169,9 @@ export const LANGUAGES = {
     id: 'c',
     label: 'C',
     extension: 'c',
+    sourceExtensions: ['c'],
     binaries: ['gcc'],
-    compile: ({ source, binary }) => ['gcc', [source, '-O1', '-std=c11', '-Wall', '-o', binary, '-lm']],
+    compile: ({ sources, binary }) => ['gcc', [...sources, '-O1', '-std=c11', '-Wall', '-o', binary, '-lm']],
     run: ({ binary }) => [binary, []],
     lint: { command: ({ source }) => ['gcc', ['-fsyntax-only', '-Wall', '-std=c11', source]], parse: (r) => parseGccStyle(r.stderr, 'gcc') },
   },
@@ -178,8 +179,9 @@ export const LANGUAGES = {
     id: 'cpp',
     label: 'C++',
     extension: 'cpp',
+    sourceExtensions: ['cpp', 'cc', 'cxx'],
     binaries: ['g++'],
-    compile: ({ source, binary }) => ['g++', [source, '-O1', '-std=c++17', '-Wall', '-o', binary]],
+    compile: ({ sources, binary }) => ['g++', [...sources, '-O1', '-std=c++17', '-Wall', '-o', binary]],
     run: ({ binary }) => [binary, []],
     lint: { command: ({ source }) => ['g++', ['-fsyntax-only', '-Wall', '-std=c++17', source]], parse: (r) => parseGccStyle(r.stderr, 'g++') },
   },
@@ -188,15 +190,16 @@ export const LANGUAGES = {
     label: 'Python',
     extension: 'py',
     binaries: ['python3'],
-    run: ({ source }) => ['python3', ['-u', source]],
-    lint: { command: ({ source }) => ['python3', ['-c', PYTHON_LINT, source]], parse: (r) => parsePython(r.stdout) },
+    // `-I` = isolated mode (no user site, no PYTHON* env); the guard script confines file access.
+    run: ({ source, wsDir, pythonGuard }) => ['python3', ['-I', '-u', pythonGuard, wsDir, source]],
+    lint: { command: ({ source }) => ['python3', ['-I', '-c', PYTHON_LINT, source]], parse: (r) => parsePython(r.stdout) },
   },
   javascript: {
     id: 'javascript',
     label: 'JavaScript (Node.js)',
     extension: 'js',
     binaries: ['node'],
-    run: ({ source }) => ['node', [source]],
+    run: ({ source, nodeFlags }) => ['node', [...nodeFlags, source]],
     lint: { command: ({ source }) => ['node', ['--check', source]], parse: (r) => parseNodeCheck(r.stderr) },
   },
   typescript: {
@@ -205,7 +208,7 @@ export const LANGUAGES = {
     extension: 'ts',
     binaries: ['node'],
     detect: (locate) => locate('node') !== null && nodeSupportsTypeStripping(),
-    run: ({ source }) => ['node', ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', source]],
+    run: ({ source, nodeFlags }) => ['node', [...nodeFlags, '--experimental-strip-types', '--disable-warning=ExperimentalWarning', source]],
     lint: {
       command: ({ source }) => ['node', ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--check', source]],
       parse: (r) => parseNodeCheck(r.stderr),
@@ -224,18 +227,21 @@ export const LANGUAGES = {
     label: 'Java',
     extension: 'java',
     filename: 'Main.java',
+    sourceExtensions: ['java'],
     binaries: ['javac', 'java'],
-    compile: ({ source, workDir }) => ['javac', ['-d', workDir, source]],
-    run: ({ workDir }) => ['java', ['-cp', workDir, 'Main']],
-    lint: { command: ({ source, workDir }) => ['javac', ['-Xlint:all', '-d', path.join(workDir, 'lint'), source]], parse: (r) => parseJavac(r.stderr) },
+    compile: ({ sources, outDir }) => ['javac', ['-d', outDir, ...sources]],
+    run: ({ outDir, source }) => ['java', ['-cp', outDir, path.basename(source, '.java')]],
+    lint: { command: ({ sources, outDir }) => ['javac', ['-Xlint:all', '-d', path.join(outDir, 'lint'), ...sources]], parse: (r) => parseJavac(r.stderr) },
   },
   go: {
     id: 'go',
     label: 'Go',
     extension: 'go',
+    sourceExtensions: ['go'],
+    sameDirectoryOnly: true,
     binaries: ['go'],
     env: ({ tmpDir }) => ({ GOCACHE: path.join(tmpDir, '.gocache'), GOPATH: path.join(tmpDir, '.gopath'), GO111MODULE: 'auto', GOFLAGS: '-buildvcs=false' }),
-    compile: ({ source, binary }) => ['go', ['build', '-o', binary, source]],
+    compile: ({ sources, binary }) => ['go', ['build', '-o', binary, ...sources]],
     run: ({ binary }) => [binary, []],
     lint: { command: ({ source }) => ['gofmt', ['-e', '-l', source]], parse: (r) => parseGccStyle(r.stderr, 'gofmt') },
   },
@@ -309,4 +315,39 @@ export function describeLanguage(spec, available) {
     lint: Boolean(spec.lint),
     available,
   };
+}
+
+/** File extensions (lower-case, without dot) mapped to language ids. */
+export const EXTENSION_LANGUAGES = {
+  c: 'c',
+  h: 'c',
+  cpp: 'cpp',
+  cc: 'cpp',
+  cxx: 'cpp',
+  hpp: 'cpp',
+  hh: 'cpp',
+  py: 'python',
+  js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  ts: 'typescript',
+  mts: 'typescript',
+  php: 'php',
+  java: 'java',
+  go: 'go',
+  rs: 'rust',
+  rb: 'ruby',
+  sh: 'bash',
+  bash: 'bash',
+  pl: 'perl',
+  pm: 'perl',
+  lua: 'lua',
+  r: 'r',
+};
+
+export function languageForPath(relPath) {
+  const base = String(relPath).split('/').pop() ?? '';
+  const i = base.lastIndexOf('.');
+  if (i <= 0) return null;
+  return EXTENSION_LANGUAGES[base.slice(i + 1).toLowerCase()] ?? null;
 }

@@ -7,6 +7,11 @@ import { createQuizService } from './services/quizService.js';
 import { createRunner } from './services/runner.js';
 import { createSnippetService } from './services/snippetService.js';
 import { createStatsService } from './services/statsService.js';
+import { createAuthService } from './services/authService.js';
+import { createWorkspaceService } from './services/workspaceService.js';
+import { attachUser, createRateLimiter } from './middleware/auth.js';
+import { authRouter } from './routes/auth.js';
+import { workspacesRouter } from './routes/workspaces.js';
 import { healthRouter } from './routes/health.js';
 import { executeRouter } from './routes/execute.js';
 import { quizzesRouter } from './routes/quizzes.js';
@@ -39,14 +44,26 @@ export function createApp({ db, runner, config = {} } = {}) {
     runner: codeRunner,
     snippets: createSnippetService(database, { maxCodeLength: config.maxCodeLength }),
     stats: createStatsService(database),
+    auth: createAuthService(database, { sessionTtlDays: config.sessionTtlDays }),
+    workspaces: createWorkspaceService(database, {
+      maxWorkspacesPerUser: config.maxWorkspacesPerUser,
+      maxFilesPerWorkspace: config.maxFilesPerWorkspace,
+      maxFileSize: config.maxFileSize,
+    }),
+    rateLimiter: createRateLimiter({ limit: config.authRateLimit ?? 30 }),
+    config,
   };
 
   const app = express();
   app.disable('x-powered-by');
-  app.use(cors());
-  app.use(express.json({ limit: '256kb' }));
+  app.set('trust proxy', config.trustProxy ?? false);
+  app.use(cors({ origin: true, credentials: true }));
+  app.use(express.json({ limit: '1mb' }));
+  app.use(attachUser(services.auth));
 
   app.use('/api/health', healthRouter());
+  app.use('/api/auth', authRouter(services));
+  app.use('/api/workspaces', workspacesRouter(services));
   app.use('/api', executeRouter(services));
   app.use('/api/quizzes', quizzesRouter(services));
   app.use('/api/snippets', snippetsRouter(services));

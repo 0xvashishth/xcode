@@ -6,7 +6,7 @@ import { api } from '../lib/api.js';
  * Returns `{ diagnostics, status }` where status is
  * 'idle' | 'checking' | 'ok' | 'unsupported' | 'error'.
  */
-export function useDiagnostics({ language, code, enabled = true, delay = 700 }) {
+export function useDiagnostics({ language, code, enabled = true, delay = 700, lint = api.lint }) {
   const [state, setState] = useState({ diagnostics: [], status: 'idle' });
   const requestId = useRef(0);
 
@@ -23,8 +23,7 @@ export function useDiagnostics({ language, code, enabled = true, delay = 700 }) 
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setState((s) => ({ ...s, status: 'checking' }));
-      api
-        .lint({ language, code }, { signal: controller.signal })
+      lint({ language, code }, { signal: controller.signal })
         .then((result) => {
           if (id !== requestId.current) return;
           setState({ diagnostics: result.diagnostics ?? [], status: result.supported ? 'ok' : 'unsupported' });
@@ -38,7 +37,7 @@ export function useDiagnostics({ language, code, enabled = true, delay = 700 }) 
       clearTimeout(timer);
       controller.abort();
     };
-  }, [language, code, enabled, delay]);
+  }, [language, code, enabled, delay, lint]);
 
   return state;
 }

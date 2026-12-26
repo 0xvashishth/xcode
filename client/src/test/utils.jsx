@@ -1,9 +1,13 @@
 import { render } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { ToastProvider } from '../hooks/useToast.jsx';
+import { AuthProvider } from '../lib/auth.jsx';
 
-/** Render a component inside the router + toast providers. */
-export function renderWithProviders(ui, { route = '/', path, ...options } = {}) {
+/**
+ * Render a component inside the router + toast + auth providers.
+ * `user`: null (anonymous, default), a user object (signed in), or 'fetch' to resolve /auth/me.
+ */
+export function renderWithProviders(ui, { route = '/', path, user = null, ...options } = {}) {
   const content = path ? (
     <Routes>
       <Route path={path} element={ui} />
@@ -14,7 +18,9 @@ export function renderWithProviders(ui, { route = '/', path, ...options } = {}) 
   );
   const Wrapper = ({ children }) => (
     <MemoryRouter initialEntries={[route]}>
-      <ToastProvider>{children}</ToastProvider>
+      <ToastProvider>
+        <AuthProvider initialUser={user === 'fetch' ? undefined : user}>{children}</AuthProvider>
+      </ToastProvider>
     </MemoryRouter>
   );
   return render(content, { wrapper: Wrapper, ...options });
@@ -71,3 +77,41 @@ export const SAMPLE_LANGUAGES = [
   { id: 'go', label: 'Go', extension: 'go', filename: 'main.go', compiled: true, lint: true, available: false },
   { id: 'lua', label: 'Lua', extension: 'lua', filename: 'main.lua', compiled: false, lint: false, available: true },
 ];
+
+export const SAMPLE_USER = { id: 1, username: 'grace', email: 'grace@example.com', createdAt: '2024-01-01T00:00:00Z' };
+
+export const SAMPLE_WORKSPACE = {
+  id: 7,
+  name: 'Demo project',
+  entry: 'main.py',
+  createdAt: '2024-01-01T00:00:00Z',
+  updatedAt: '2024-01-02T00:00:00Z',
+  fileCount: 3,
+  files: [
+    { path: 'main.py', kind: 'file', size: 40, updatedAt: '2024-01-02T00:00:00Z' },
+    { path: 'utils', kind: 'folder', size: 0, updatedAt: '2024-01-02T00:00:00Z' },
+    { path: 'utils/__init__.py', kind: 'file', size: 0, updatedAt: '2024-01-02T00:00:00Z' },
+    { path: 'utils/helpers.py', kind: 'file', size: 20, updatedAt: '2024-01-02T00:00:00Z' },
+    { path: 'notes.txt', kind: 'file', size: 5, updatedAt: '2024-01-02T00:00:00Z' },
+  ],
+  tree: [
+    {
+      path: 'utils',
+      name: 'utils',
+      kind: 'folder',
+      children: [
+        { path: 'utils/__init__.py', name: '__init__.py', kind: 'file', size: 0 },
+        { path: 'utils/helpers.py', name: 'helpers.py', kind: 'file', size: 20 },
+      ],
+    },
+    { path: 'main.py', name: 'main.py', kind: 'file', size: 40 },
+    { path: 'notes.txt', name: 'notes.txt', kind: 'file', size: 5 },
+  ],
+};
+
+export const SAMPLE_FILES = {
+  'main.py': 'from utils.helpers import add\nprint(add(1, 2))\n',
+  'utils/__init__.py': '',
+  'utils/helpers.py': 'def add(a, b):\n    return a + b\n',
+  'notes.txt': 'hello',
+};

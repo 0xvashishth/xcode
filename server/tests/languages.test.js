@@ -17,13 +17,13 @@ import {
 describe('language registry', () => {
   it('exposes 14 well-formed specs', () => {
     expect(LANGUAGE_IDS).toEqual(['c', 'cpp', 'python', 'javascript', 'typescript', 'php', 'java', 'go', 'rust', 'ruby', 'bash', 'perl', 'lua', 'r']);
-    const ctx = { source: '/w/main.x', binary: '/w/program', workDir: '/w', tmpDir: '/t' };
+    const ctx = { source: '/w/main.x', binary: '/w/program', workDir: '/w', wsDir: '/w/ws', outDir: '/w/out', tmpDir: '/t', sources: ['/w/main.x'], nodeFlags: [], pythonGuard: '/g.py' };
     for (const spec of Object.values(LANGUAGES)) {
       expect(spec.binaries.length).toBeGreaterThan(0);
       const [cmd, args] = spec.run(ctx);
       expect(typeof cmd).toBe('string');
       expect(Array.isArray(args)).toBe(true);
-      if (spec.compile) expect(spec.compile(ctx)[1]).toContain(ctx.source);
+      if (spec.compile) expect(spec.compile(ctx)[1].join(' ')).toContain('main.x');
       if (spec.lint) {
         const [lintCmd, lintArgs] = spec.lint.command(ctx);
         expect(typeof lintCmd).toBe('string');
@@ -47,6 +47,17 @@ describe('language registry', () => {
     expect(describeLanguage(LANGUAGES.python, false)).toMatchObject({ filename: 'main.py', compiled: false, available: false });
   });
 
+  it('maps file extensions to languages', async () => {
+    const { languageForPath, EXTENSION_LANGUAGES } = await import('../src/services/languages.js');
+    expect(languageForPath('src/Main.JAVA')).toBe('java');
+    expect(languageForPath('a/b.hpp')).toBe('cpp');
+    expect(languageForPath('x.mjs')).toBe('javascript');
+    expect(languageForPath('README')).toBeNull();
+    expect(languageForPath('.bashrc')).toBeNull();
+    expect(languageForPath('notes.txt')).toBeNull();
+    for (const lang of Object.values(EXTENSION_LANGUAGES)) expect(LANGUAGES[lang]).toBeTruthy();
+  });
+
   it('typescript availability depends on node supporting type stripping', () => {
     expect(LANGUAGES.typescript.detect(() => null)).toBe(false);
     expect(typeof LANGUAGES.typescript.detect(() => '/usr/bin/node')).toBe('boolean');
@@ -62,10 +73,10 @@ main.c:4:1: note: declared here
 main.c:9: fatal error: something
 random noise`;
     expect(parseGccStyle(text, 'gcc')).toEqual([
-      { line: 3, column: 5, severity: 'error', message: "expected ';' before '}' token", source: 'gcc' },
-      { line: 2, column: 9, severity: 'warning', message: "unused variable 'x' [-Wunused-variable]", source: 'gcc' },
-      { line: 4, column: 1, severity: 'info', message: 'declared here', source: 'gcc' },
-      { line: 9, column: 1, severity: 'error', message: 'something', source: 'gcc' },
+      { line: 3, column: 5, severity: 'error', message: "expected ';' before '}' token", source: 'gcc', file: 'main.c' },
+      { line: 2, column: 9, severity: 'warning', message: "unused variable 'x' [-Wunused-variable]", source: 'gcc', file: 'main.c' },
+      { line: 4, column: 1, severity: 'info', message: 'declared here', source: 'gcc', file: 'main.c' },
+      { line: 9, column: 1, severity: 'error', message: 'something', source: 'gcc', file: 'main.c' },
     ]);
   });
 
@@ -110,8 +121,8 @@ Main.java:5: warning: [rawtypes] found raw type: List
     ^
 2 problems`;
     expect(parseJavac(stderr)).toEqual([
-      { line: 3, column: 18, severity: 'error', message: "';' expected", source: 'javac' },
-      { line: 5, column: 5, severity: 'warning', message: '[rawtypes] found raw type: List', source: 'javac' },
+      { line: 3, column: 18, severity: 'error', message: "';' expected", source: 'javac', file: 'Main.java' },
+      { line: 5, column: 5, severity: 'warning', message: '[rawtypes] found raw type: List', source: 'javac', file: 'Main.java' },
     ]);
   });
 
@@ -132,7 +143,7 @@ Main.java:5: warning: [rawtypes] found raw type: List
 
   it('parses ruby, bash and perl output', () => {
     expect(parseRuby('main.rb:3: syntax error, unexpected end-of-input\nmain.rb: Syntax OK')).toEqual([
-      { line: 3, column: 1, severity: 'error', message: 'syntax error, unexpected end-of-input', source: 'ruby' },
+      { line: 3, column: 1, severity: 'error', message: 'syntax error, unexpected end-of-input', source: 'ruby', file: 'main.rb' },
     ]);
     expect(parseBash("main.sh: line 2: syntax error near unexpected token `fi'\nmain.sh: line 2: `fi fi }'")).toEqual([
       { line: 2, column: 1, severity: 'error', message: "syntax error near unexpected token `fi'", source: 'bash' },

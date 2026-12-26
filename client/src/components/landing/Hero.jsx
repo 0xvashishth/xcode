@@ -27,7 +27,7 @@ export function Hero() {
       <div className="container hero-inner">
         <motion.div className="hero-copy" variants={container} initial="hidden" animate="show">
           <motion.span className="badge badge-accent hero-badge" variants={item}>
-            <span className="hero-dot" /> New: 14 languages, IntelliSense &amp; live error checking
+            <span className="hero-dot" /> New: accounts &amp; multi-file workspaces
           </motion.span>
           <motion.h1 variants={item}>
             Write. Run. <span className="gradient-text">Ship.</span>
@@ -49,7 +49,7 @@ export function Hero() {
           <motion.ul className="hero-points" variants={item}>
             <li>14 languages</li>
             <li>Live diagnostics</li>
-            <li>Share with a link</li>
+            <li>Multi-file workspaces</li>
           </motion.ul>
         </motion.div>
 

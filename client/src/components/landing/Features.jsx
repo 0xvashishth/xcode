@@ -1,5 +1,5 @@
 import { Reveal } from './Reveal.jsx';
-import { ZapIcon, TerminalIcon, ShareIcon, BrainIcon, ShieldIcon, KeyboardIcon, LayersIcon, AlertIcon } from '../Icons.jsx';
+import { ZapIcon, ShareIcon, BrainIcon, ShieldIcon, KeyboardIcon, LayersIcon, AlertIcon, FolderIcon } from '../Icons.jsx';
 import './Features.css';
 
 export const FEATURES = [
@@ -21,12 +21,12 @@ export const FEATURES = [
   {
     icon: ZapIcon,
     title: 'Instant execution',
-    text: 'Code is compiled and executed on the server in milliseconds, with stdout, stderr and exit codes streamed back to you.',
+    text: 'Code is compiled and executed on the server in milliseconds — with stdin support, and stdout, stderr and exit codes reported back.',
   },
   {
-    icon: TerminalIcon,
-    title: 'Standard input',
-    text: 'Feed your program data through stdin, exactly like you would in a terminal — perfect for competitive programming.',
+    icon: FolderIcon,
+    title: 'Workspaces & folders',
+    text: 'Sign up to save your code in private workspaces: multiple files, nested folders, tabs, and imports between files using relative paths.',
   },
   {
     icon: ShareIcon,
@@ -41,7 +41,7 @@ export const FEATURES = [
   {
     icon: ShieldIcon,
     title: 'Safe sandbox',
-    text: 'Every run happens in an isolated temp directory with strict time and output limits, then gets cleaned up.',
+    text: 'Runs happen in private temp directories with time and output limits; Python and Node.js are confined to your workspace and imports are checked before execution.',
   },
 ];
 

@@ -14,7 +14,7 @@ describe('database', () => {
       .all()
       .map((r) => r.name)
       .sort();
-    expect(tables).toEqual(['attempts', 'executions', 'questions', 'quizzes', 'snippets']);
+    expect(tables).toEqual(['attempts', 'executions', 'files', 'questions', 'quizzes', 'sessions', 'snippets', 'users', 'workspaces']);
     expect(db.prepare('SELECT COUNT(*) AS n FROM quizzes').get().n).toBe(QUIZZES.length);
     const totalQuestions = QUIZZES.reduce((sum, q) => sum + q.questions.length, 0);
     expect(db.prepare('SELECT COUNT(*) AS n FROM questions').get().n).toBe(totalQuestions);
