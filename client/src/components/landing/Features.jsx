@@ -1,8 +1,23 @@
 import { Reveal } from './Reveal.jsx';
-import { ZapIcon, TerminalIcon, ShareIcon, BrainIcon, ShieldIcon, KeyboardIcon } from '../Icons.jsx';
+import { ZapIcon, TerminalIcon, ShareIcon, BrainIcon, ShieldIcon, KeyboardIcon, LayersIcon, AlertIcon } from '../Icons.jsx';
 import './Features.css';
 
 export const FEATURES = [
+  {
+    icon: LayersIcon,
+    title: '14 languages',
+    text: 'C, C++, Python, JavaScript, TypeScript, PHP, Java, Go, Rust, Ruby, Bash, Perl, Lua and R — each with its own toolchain on the server.',
+  },
+  {
+    icon: KeyboardIcon,
+    title: 'VS Code-grade editor',
+    text: 'Powered by Monaco: IntelliSense, snippets, multi-cursor, find & replace, formatting, minimap, bracket colouring and a command palette.',
+  },
+  {
+    icon: AlertIcon,
+    title: 'Live error checking',
+    text: 'Syntax errors are underlined as you type — TypeScript and JavaScript in the browser, every other language via its real compiler.',
+  },
   {
     icon: ZapIcon,
     title: 'Instant execution',
@@ -27,11 +42,6 @@ export const FEATURES = [
     icon: ShieldIcon,
     title: 'Safe sandbox',
     text: 'Every run happens in an isolated temp directory with strict time and output limits, then gets cleaned up.',
-  },
-  {
-    icon: KeyboardIcon,
-    title: 'Editor you will love',
-    text: 'Syntax highlighting, autocompletion, eleven themes and adjustable font size — preferences are remembered.',
   },
 ];
 

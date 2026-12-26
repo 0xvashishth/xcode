@@ -10,9 +10,10 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: [
-      // The Ace editor needs a real DOM/canvas; swap it for a textarea in tests.
-      { find: 'react-ace', replacement: stub('react-ace.jsx') },
-      { find: /^ace-builds\/.*/, replacement: stub('empty.js') },
+      // Monaco needs a real DOM/canvas/workers; swap it for a textarea-backed double in tests.
+      { find: '@monaco-editor/react', replacement: stub('monaco-react.jsx') },
+      { find: /^.*lib\/monaco\/index\.js$/, replacement: stub('empty.js') },
+      { find: /^monaco-editor(\/.*)?$/, replacement: stub('empty.js') },
     ],
   },
   test: {
@@ -25,7 +26,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],
       include: ['src/**/*.{js,jsx}'],
-      exclude: ['src/main.jsx', 'src/test/**', 'src/**/*.test.{js,jsx}'],
+      exclude: ['src/main.jsx', 'src/test/**', 'src/**/*.test.{js,jsx}', 'src/lib/monaco/index.js'],
       thresholds: {
         lines: 80,
         functions: 80,

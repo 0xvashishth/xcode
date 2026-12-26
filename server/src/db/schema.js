@@ -34,15 +34,6 @@ export const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_attempts_quiz ON attempts(quiz_id, created_at DESC);
 
-  CREATE TABLE IF NOT EXISTS contact_messages (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    name       TEXT NOT NULL,
-    email      TEXT NOT NULL,
-    phone      TEXT NOT NULL DEFAULT '',
-    message    TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-  );
-
   CREATE TABLE IF NOT EXISTS snippets (
     id         TEXT PRIMARY KEY,
     language   TEXT NOT NULL,

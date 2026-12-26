@@ -8,6 +8,7 @@ import { Quiz } from './Quiz.jsx';
 import { Playground } from './Playground.jsx';
 import { NotFound } from './NotFound.jsx';
 import App from '../App.jsx';
+import { __test as monacoReact } from '@monaco-editor/react';
 
 const baseRoutes = {
   '/quizzes': { quizzes: SAMPLE_QUIZZES },
@@ -156,6 +157,14 @@ describe('Playground page', () => {
         const body = JSON.parse(init.body);
         return { language: body.language, phase: 'run', ok: true, stdout: `ran ${body.language} with ${body.stdin}`, stderr: '', exitCode: 0, durationMs: 8 };
       },
+      'POST /lint': (init) => {
+        const body = JSON.parse(init.body);
+        return {
+          language: body.language,
+          supported: body.language !== 'lua',
+          diagnostics: body.code.includes('oops') ? [{ line: 1, column: 1, severity: 'error', message: 'unexpected oops', source: 'fake' }] : [],
+        };
+      },
       'POST /snippets': (init) => ({ id: 'abc12345', ...JSON.parse(init.body), createdAt: 'now' }),
       '/snippets/abc12345': { id: 'abc12345', language: 'c', code: 'int main(){}', stdin: 'shared-in', title: 'Shared', createdAt: 'now' },
       '/snippets/nope': { __status: 404, error: 'Snippet "nope" not found' },
@@ -163,13 +172,18 @@ describe('Playground page', () => {
     });
   }
 
+  const renderPlayground = (route = '/playground') =>
+    renderWithProviders(<Playground />, { route, path: '/playground/:snippetId?' });
+
+  const languageSelect = () => screen.getByLabelText('Language');
+  const runButton = () => screen.getByRole('button', { name: /^Run/ });
+
   it('runs code with stdin and shows the output', async () => {
     const fetchMock = playgroundRoutes();
-    renderWithProviders(<Playground />, { route: '/playground', path: '/playground' });
-    await screen.findByRole('tab', { name: 'C' });
-    expect(screen.getByRole('tab', { name: 'Python' })).toHaveAttribute('aria-selected', 'true');
+    renderPlayground();
+    await waitFor(() => expect(languageSelect().value).toBe('python'));
     fireEvent.change(screen.getByLabelText('Standard input'), { target: { value: 'data' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
+    fireEvent.click(runButton());
     expect(await screen.findByText('ran python with data')).toBeInTheDocument();
     expect(screen.getByText('Exit 0')).toBeInTheDocument();
     const body = JSON.parse(fetchMock.mock.calls.find((c) => c[0] === '/api/execute')[1].body);
@@ -179,53 +193,113 @@ describe('Playground page', () => {
 
   it('runs via Ctrl+Enter and shows execution errors', async () => {
     playgroundRoutes({ 'POST /execute': { __status: 503, error: 'runtime missing' } });
-    renderWithProviders(<Playground />, { route: '/playground', path: '/playground' });
-    await screen.findByRole('tab', { name: 'C' });
-    fireEvent.keyDown(screen.getByTestId('ace-editor'), { key: 'Enter', ctrlKey: true });
+    renderPlayground();
+    await waitFor(() => expect(languageSelect()).toBeInTheDocument());
+    fireEvent.keyDown(screen.getByTestId('monaco-editor'), { key: 'Enter', ctrlKey: true });
     expect(await screen.findByRole('alert')).toHaveTextContent('runtime missing');
   });
 
-  it('switches languages, keeps drafts per language, and persists preferences', async () => {
+  it('switches languages, keeps drafts per language, and persists editor settings', async () => {
     playgroundRoutes();
-    renderWithProviders(<Playground />, { route: '/playground', path: '/playground' });
-    await screen.findByRole('tab', { name: 'C' });
-    const editor = screen.getByTestId('ace-editor');
-    fireEvent.change(editor, { target: { value: 'print("edited")' } });
-    fireEvent.click(screen.getByRole('tab', { name: 'C++' }));
-    expect(screen.getByTestId('ace-editor')).toHaveAttribute('data-mode', 'c_cpp');
-    expect(screen.getByTestId('ace-editor').value).toContain('#include <iostream>');
-    fireEvent.click(screen.getByRole('tab', { name: 'Python' }));
-    expect(screen.getByTestId('ace-editor').value).toBe('print("edited")');
-    fireEvent.click(screen.getByRole('tab', { name: 'Python' })); // no-op re-click
+    renderPlayground();
+    await waitFor(() => expect(languageSelect()).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('monaco-editor'), { target: { value: 'print("edited")' } });
+    fireEvent.change(languageSelect(), { target: { value: 'cpp' } });
+    expect(screen.getByTestId('monaco-editor')).toHaveAttribute('data-language', 'cpp');
+    expect(screen.getByTestId('monaco-editor')).toHaveAttribute('data-path', 'cpp/main.cpp');
+    expect(screen.getByTestId('monaco-editor').value).toContain('#include <iostream>');
+    fireEvent.change(languageSelect(), { target: { value: 'python' } });
+    expect(screen.getByTestId('monaco-editor').value).toBe('print("edited")');
+    fireEvent.change(languageSelect(), { target: { value: 'python' } }); // no-op
 
+    fireEvent.click(screen.getByLabelText('Editor settings'));
     fireEvent.change(screen.getByLabelText('Theme'), { target: { value: 'monokai' } });
-    fireEvent.change(screen.getByLabelText('Font'), { target: { value: '20' } });
-    expect(screen.getByTestId('ace-editor')).toHaveAttribute('data-theme', 'monokai');
-    expect(screen.getByTestId('ace-editor')).toHaveAttribute('data-fontsize', '20');
-    expect(JSON.parse(window.localStorage.getItem('xcode:theme'))).toBe('monokai');
-    expect(JSON.parse(window.localStorage.getItem('xcode:language'))).toBe('python');
+    fireEvent.change(screen.getByLabelText('Font size'), { target: { value: '20' } });
+    expect(screen.getByTestId('monaco-editor')).toHaveAttribute('data-theme', 'monokai');
+    expect(screen.getByTestId('monaco-editor')).toHaveAttribute('data-fontsize', '20');
+    expect(JSON.parse(window.localStorage.getItem('xcode:editor')).theme).toBe('monokai');
+    fireEvent.click(screen.getByText('Reset to defaults'));
+    expect(screen.getByTestId('monaco-editor')).toHaveAttribute('data-theme', 'xcode-dark');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByLabelText('Theme')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Keyboard shortcuts'));
+    expect(screen.getByText('Run program')).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByText('Run program')).toBeNull();
 
     fireEvent.click(screen.getByLabelText('Reset code'));
-    expect(screen.getByTestId('ace-editor').value).toContain('fib');
+    expect(screen.getByTestId('monaco-editor').value).toContain('fib');
   });
 
-  it('disables running for unavailable runtimes', async () => {
+  it('shows server diagnostics in the problems tab and jumps to them', async () => {
     playgroundRoutes();
-    renderWithProviders(<Playground />, { route: '/playground', path: '/playground' });
-    await screen.findByRole('tab', { name: /PHP/ });
-    fireEvent.click(screen.getByRole('tab', { name: /PHP/ }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/PHP runtime is not installed/);
-    expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
+    renderPlayground();
+    await waitFor(() => expect(languageSelect()).toBeInTheDocument());
+    fireEvent.change(languageSelect(), { target: { value: 'c' } });
+    fireEvent.change(screen.getByTestId('monaco-editor'), { target: { value: 'int oops' } });
+    expect(await screen.findByText('1 error', {}, { timeout: 3000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('1 error'));
+    expect(screen.getByRole('tab', { name: /Problems/ })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByText('unexpected oops'));
+    expect(monacoReact.lastEditor.revealLineInCenter).toHaveBeenCalledWith(1);
+    fireEvent.click(screen.getByTitle('Show problems'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
+    expect(screen.getByRole('tab', { name: 'Output' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('shares a snippet and copies the link', async () => {
+  it('reports unsupported diagnostics and offline runtimes', async () => {
+    playgroundRoutes();
+    renderPlayground();
+    await waitFor(() => expect(languageSelect()).toBeInTheDocument());
+    fireEvent.change(languageSelect(), { target: { value: 'lua' } });
+    fireEvent.click(screen.getByRole('tab', { name: /Problems/ }));
+    expect(screen.getByText(/not available for this language/)).toBeInTheDocument();
+
+    fireEvent.change(languageSelect(), { target: { value: 'go' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(/Go runtime is not installed/);
+    expect(runButton()).toBeDisabled();
+    expect(screen.getByText('runtime offline')).toBeInTheDocument();
+    expect(screen.getByText('Go (offline)')).toBeInTheDocument();
+  });
+
+  it('uses editor actions from the toolbar and copies / downloads code', async () => {
     playgroundRoutes();
     const writeText = vi.fn(async () => {});
     vi.stubGlobal('navigator', { ...window.navigator, clipboard: { writeText } });
-    renderWithProviders(<Playground />, { route: '/playground', path: '/playground/:snippetId?' });
-    await screen.findByRole('tab', { name: 'C' });
+    const createObjectURL = vi.fn(() => 'blob:x');
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderPlayground();
+    await waitFor(() => expect(languageSelect()).toBeInTheDocument());
+
+    fireEvent.click(screen.getByLabelText('Format document'));
+    fireEvent.click(screen.getByLabelText('Find and replace'));
+    fireEvent.click(screen.getByLabelText('Command palette'));
+    expect(monacoReact.lastEditor.getAction).toHaveBeenCalledWith('editor.action.formatDocument');
+    expect(monacoReact.lastEditor.getAction).toHaveBeenCalledWith('actions.find');
+    expect(monacoReact.lastEditor.getAction).toHaveBeenCalledWith('editor.action.quickCommand');
+
+    fireEvent.click(screen.getByLabelText('Copy code'));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('fib')));
+    expect(await screen.findByText('Code copied')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Download file'));
+    expect(createObjectURL).toHaveBeenCalled();
+    expect(click).toHaveBeenCalled();
+    expect(await screen.findByText('Downloaded main.py')).toBeInTheDocument();
+    click.mockRestore();
+  });
+
+  it('shares a snippet (button and Ctrl+S) and copies the link', async () => {
+    playgroundRoutes();
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...window.navigator, clipboard: { writeText } });
+    renderPlayground();
+    await waitFor(() => expect(languageSelect()).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('Snippet title'), { target: { value: 'My snippet' } });
-    fireEvent.click(screen.getByText('Share'));
+    fireEvent.keyDown(screen.getByTestId('monaco-editor'), { key: 's', ctrlKey: true });
     expect(await screen.findByRole('status')).toHaveTextContent(/abc12345/);
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/playground/abc12345'));
     expect(screen.getAllByRole('status').some((el) => el.textContent.includes('copied'))).toBe(true);
@@ -236,8 +310,8 @@ describe('Playground page', () => {
   it('falls back gracefully when the clipboard is unavailable or sharing fails', async () => {
     playgroundRoutes();
     vi.stubGlobal('navigator', { ...window.navigator, clipboard: undefined });
-    renderWithProviders(<Playground />, { route: '/playground', path: '/playground/:snippetId?' });
-    await screen.findByRole('tab', { name: 'C' });
+    renderPlayground();
+    await waitFor(() => expect(languageSelect()).toBeInTheDocument());
     fireEvent.click(screen.getByText('Share'));
     await waitFor(() => expect(screen.getAllByRole('status').some((el) => el.textContent.includes('Share link ready'))).toBe(true));
 
@@ -248,9 +322,9 @@ describe('Playground page', () => {
 
   it('loads a shared snippet from the URL', async () => {
     playgroundRoutes();
-    renderWithProviders(<Playground />, { route: '/playground/abc12345', path: '/playground/:snippetId' });
-    await waitFor(() => expect(screen.getByTestId('ace-editor').value).toBe('int main(){}'));
-    expect(screen.getByRole('tab', { name: 'C' })).toHaveAttribute('aria-selected', 'true');
+    renderPlayground('/playground/abc12345');
+    await waitFor(() => expect(screen.getByTestId('monaco-editor').value).toBe('int main(){}'));
+    expect(languageSelect().value).toBe('c');
     expect(screen.getByLabelText('Standard input').value).toBe('shared-in');
     expect(screen.getByLabelText('Snippet title').value).toBe('Shared');
     expect(screen.getByRole('status')).toHaveTextContent('abc12345');
@@ -258,7 +332,7 @@ describe('Playground page', () => {
 
   it('redirects to the plain playground for unknown snippets', async () => {
     playgroundRoutes();
-    renderWithProviders(<Playground />, { route: '/playground/nope', path: '/playground/:snippetId?' });
+    renderPlayground('/playground/nope');
     await waitFor(() => expect(screen.getAllByRole('status').some((el) => el.textContent.includes('not found'))).toBe(true));
   });
 
@@ -268,8 +342,8 @@ describe('Playground page', () => {
     const exitFullscreen = vi.fn();
     Element.prototype.requestFullscreen = requestFullscreen;
     document.exitFullscreen = exitFullscreen;
-    renderWithProviders(<Playground />, { route: '/playground', path: '/playground' });
-    await screen.findByRole('tab', { name: 'C' });
+    renderPlayground();
+    await waitFor(() => expect(languageSelect()).toBeInTheDocument());
     fireEvent.click(screen.getByLabelText('Toggle fullscreen'));
     expect(requestFullscreen).toHaveBeenCalled();
     Object.defineProperty(document, 'fullscreenElement', { value: document.body, configurable: true });
@@ -305,9 +379,9 @@ describe('NotFound & App', () => {
     renderWithProviders(<App />, { route: '/' });
     await screen.findByTestId('quiz-card-c');
     const nav = screen.getByLabelText('Primary');
-    fireEvent.click(within(nav).getByRole('link', { name: 'About' }));
+    fireEvent.click(within(nav).getByRole('link', { name: 'Features' }));
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
     fireEvent.click(within(nav).getByRole('link', { name: 'Playground' }));
-    expect(await screen.findByRole('tab', { name: 'C' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Language', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 });

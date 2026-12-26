@@ -5,11 +5,17 @@ import { createApp } from '../src/app.js';
 export function fakeRunner(overrides = {}) {
   return {
     listLanguages: () => [
-      { id: 'c', label: 'C', extension: 'c', compiled: true, available: true },
-      { id: 'python', label: 'Python', extension: 'py', compiled: false, available: true },
-      { id: 'php', label: 'PHP', extension: 'php', compiled: false, available: false },
+      { id: 'c', label: 'C', extension: 'c', filename: 'main.c', compiled: true, lint: true, available: true },
+      { id: 'python', label: 'Python', extension: 'py', filename: 'main.py', compiled: false, lint: true, available: true },
+      { id: 'php', label: 'PHP', extension: 'php', filename: 'main.php', compiled: false, lint: true, available: false },
     ],
     isAvailable: (id) => id !== 'php',
+    lint: async ({ language, code }) => ({
+      language,
+      supported: true,
+      diagnostics: code.includes('oops') ? [{ line: 1, column: 1, severity: 'error', message: 'oops', source: 'fake' }] : [],
+      durationMs: 1,
+    }),
     run: async ({ language, code, stdin = '' }) => ({
       language,
       phase: 'run',

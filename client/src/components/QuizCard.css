@@ -16,14 +16,14 @@
 .quiz-glyph {
   display: inline-grid;
   place-items: center;
-  width: 50px;
-  height: 50px;
-  border-radius: 14px;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
   font-weight: 800;
-  font-size: 0.95rem;
-  color: #fff;
-  background: var(--accent-color);
-  box-shadow: 0 12px 28px -10px var(--accent-color);
+  font-size: 0.9rem;
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-color) 30%, transparent);
 }
 
 .quiz-card h3 {

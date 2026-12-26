@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { badRequest, notFound } from '../errors.js';
-import { LANGUAGES } from './runner.js';
+import { LANGUAGES } from './languages.js';
 
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 

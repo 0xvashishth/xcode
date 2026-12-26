@@ -4,6 +4,8 @@ import { useLocalStorage } from './useLocalStorage.js';
 import { useTypewriter } from './useTypewriter.js';
 import { useCountUp } from './useCountUp.js';
 import { ToastProvider, useToast } from './useToast.jsx';
+import { useDiagnostics } from './useDiagnostics.js';
+import { jsonResponse } from '../test/utils.jsx';
 
 describe('useLocalStorage', () => {
   it('reads, writes and supports functional updates', () => {
@@ -139,5 +141,58 @@ describe('useToast', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<Demo />)).toThrow(/ToastProvider/);
     spy.mockRestore();
+  });
+});
+
+describe('useDiagnostics', () => {
+  it('debounces lint requests and reports diagnostics', async () => {
+    const fetchMock = vi.fn(async (url, init) => {
+      const body = JSON.parse(init.body);
+      return jsonResponse({ language: body.language, supported: true, diagnostics: body.code.includes('bad') ? [{ line: 1, column: 1, severity: 'error', message: 'bad' }] : [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { result, rerender } = renderHook((props) => useDiagnostics(props), { initialProps: { language: 'c', code: 'ok', delay: 10 } });
+    expect(result.current.status).toBe('idle');
+    await waitFor(() => expect(result.current.status).toBe('ok'));
+    expect(result.current.diagnostics).toEqual([]);
+
+    rerender({ language: 'c', code: 'b', delay: 10 });
+    rerender({ language: 'c', code: 'ba', delay: 10 });
+    rerender({ language: 'c', code: 'bad', delay: 10 });
+    await waitFor(() => expect(result.current.diagnostics).toHaveLength(1));
+    // only the first + the last (debounced) request were sent
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles unsupported languages, empty code, disabled state and failures', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ supported: false, diagnostics: [] })));
+    const { result, rerender } = renderHook((props) => useDiagnostics(props), { initialProps: { language: 'lua', code: 'x', delay: 5 } });
+    await waitFor(() => expect(result.current.status).toBe('unsupported'));
+
+    rerender({ language: 'lua', code: '   ', delay: 5 });
+    expect(result.current.status).toBe('ok');
+
+    rerender({ language: 'lua', code: 'x', delay: 5, enabled: false });
+    expect(result.current.status).toBe('idle');
+
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('down'); }));
+    rerender({ language: 'lua', code: 'y', delay: 5, enabled: true });
+    await waitFor(() => expect(result.current.status).toBe('error'));
+  });
+
+  it('ignores stale responses', async () => {
+    let resolveFirst;
+    const first = new Promise((resolve) => { resolveFirst = resolve; });
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => first)
+      .mockImplementationOnce(async () => jsonResponse({ supported: true, diagnostics: [{ line: 2, column: 1, severity: 'error', message: 'second' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { result, rerender } = renderHook((props) => useDiagnostics(props), { initialProps: { language: 'c', code: 'one', delay: 1 } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    rerender({ language: 'c', code: 'two', delay: 1 });
+    await waitFor(() => expect(result.current.diagnostics[0]?.message).toBe('second'));
+    resolveFirst(jsonResponse({ supported: true, diagnostics: [{ line: 1, column: 1, severity: 'error', message: 'first' }] }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(result.current.diagnostics[0].message).toBe('second');
   });
 });

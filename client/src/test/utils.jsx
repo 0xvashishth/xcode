@@ -61,9 +61,13 @@ export const SAMPLE_QUIZ = {
 };
 
 export const SAMPLE_LANGUAGES = [
-  { id: 'c', label: 'C', extension: 'c', compiled: true, available: true },
-  { id: 'cpp', label: 'C++', extension: 'cpp', compiled: true, available: true },
-  { id: 'python', label: 'Python', extension: 'py', compiled: false, available: true },
-  { id: 'javascript', label: 'Node.js', extension: 'js', compiled: false, available: true },
-  { id: 'php', label: 'PHP', extension: 'php', compiled: false, available: false },
+  { id: 'c', label: 'C', extension: 'c', filename: 'main.c', compiled: true, lint: true, available: true },
+  { id: 'cpp', label: 'C++', extension: 'cpp', filename: 'main.cpp', compiled: true, lint: true, available: true },
+  { id: 'python', label: 'Python', extension: 'py', filename: 'main.py', compiled: false, lint: true, available: true },
+  { id: 'javascript', label: 'JavaScript', extension: 'js', filename: 'main.js', compiled: false, lint: true, available: true },
+  { id: 'typescript', label: 'TypeScript', extension: 'ts', filename: 'main.ts', compiled: false, lint: true, available: true },
+  { id: 'php', label: 'PHP', extension: 'php', filename: 'main.php', compiled: false, lint: true, available: false },
+  { id: 'java', label: 'Java', extension: 'java', filename: 'Main.java', compiled: true, lint: true, available: true },
+  { id: 'go', label: 'Go', extension: 'go', filename: 'main.go', compiled: true, lint: true, available: false },
+  { id: 'lua', label: 'Lua', extension: 'lua', filename: 'main.lua', compiled: false, lint: false, available: true },
 ];

@@ -5,13 +5,11 @@ import cors from 'cors';
 import { createDatabase } from './db/connection.js';
 import { createQuizService } from './services/quizService.js';
 import { createRunner } from './services/runner.js';
-import { createContactService } from './services/contactService.js';
 import { createSnippetService } from './services/snippetService.js';
 import { createStatsService } from './services/statsService.js';
 import { healthRouter } from './routes/health.js';
 import { executeRouter } from './routes/execute.js';
 import { quizzesRouter } from './routes/quizzes.js';
-import { contactRouter } from './routes/contact.js';
 import { snippetsRouter } from './routes/snippets.js';
 import { statsRouter } from './routes/stats.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
@@ -39,7 +37,6 @@ export function createApp({ db, runner, config = {} } = {}) {
   const services = {
     quizzes: createQuizService(database),
     runner: codeRunner,
-    contact: createContactService(database),
     snippets: createSnippetService(database, { maxCodeLength: config.maxCodeLength }),
     stats: createStatsService(database),
   };
@@ -52,7 +49,6 @@ export function createApp({ db, runner, config = {} } = {}) {
   app.use('/api/health', healthRouter());
   app.use('/api', executeRouter(services));
   app.use('/api/quizzes', quizzesRouter(services));
-  app.use('/api/contact', contactRouter(services));
   app.use('/api/snippets', snippetsRouter(services));
   app.use('/api/stats', statsRouter(services));
   app.use('/api', notFoundHandler);

@@ -7,6 +7,10 @@ const SNIPPETS = [
   { lang: 'javascript', file: 'main.js', code: 'console.log([1,2,3].map(n => n * 2))', output: '[ 2, 4, 6 ]' },
   { lang: 'c', file: 'main.c', code: 'printf("%d\\n", 6 * 7);', output: '42' },
   { lang: 'cpp', file: 'main.cpp', code: 'std::cout << "C++17 ready" << std::endl;', output: 'C++17 ready' },
+  { lang: 'typescript', file: 'main.ts', code: 'const n: number = 6 * 7; console.log(n);', output: '42' },
+  { lang: 'java', file: 'Main.java', code: 'System.out.println("Hello from Java");', output: 'Hello from Java' },
+  { lang: 'go', file: 'main.go', code: 'fmt.Println("Go says hi")', output: 'Go says hi' },
+  { lang: 'rust', file: 'main.rs', code: 'println!("{}", "Rust is fast");', output: 'Rust is fast' },
   { lang: 'php', file: 'main.php', code: 'echo strtoupper("php works too");', output: 'PHP WORKS TOO' },
 ];
 

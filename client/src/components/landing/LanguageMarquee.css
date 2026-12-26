@@ -32,12 +32,12 @@
 .marquee-short {
   display: inline-grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 10px;
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  color: #fff;
-  background: var(--lang-color);
-  box-shadow: 0 8px 20px -8px var(--lang-color);
+  color: var(--lang-color);
+  background: color-mix(in srgb, var(--lang-color) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lang-color) 30%, transparent);
 }

@@ -31,7 +31,7 @@ describe('snippetService', () => {
   });
 
   it('validates input', () => {
-    expect(() => snippets.create({ language: 'rust', code: 'x' })).toThrow(/language/i);
+    expect(() => snippets.create({ language: 'brainfuck', code: 'x' })).toThrow(/language/i);
     expect(() => snippets.create({ language: 'c', code: '' })).toThrow(/code/);
     expect(() => snippets.create({ language: 'c', code: 'x'.repeat(101) })).toThrow(/maximum/);
     expect(() => snippets.create({ language: 'c', code: 'x', stdin: 1 })).toThrow(/stdin/);

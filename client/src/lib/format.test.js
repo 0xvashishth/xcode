@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { formatDate, formatDuration, formatNumber, percentage, pluralize } from './format.js';
-import { DEFAULT_LANGUAGE, EDITOR_THEMES, FONT_SIZES, LANGUAGES, getLanguage } from './languages.js';
+import { DEFAULT_LANGUAGE, FONT_SIZES, LANGUAGES, getLanguage, hasNativeDiagnostics } from './languages.js';
 
 describe('format helpers', () => {
   it('formats durations', () => {
@@ -29,18 +29,21 @@ describe('format helpers', () => {
 });
 
 describe('language config', () => {
-  it('exposes five languages with samples', () => {
-    expect(LANGUAGES.map((l) => l.id)).toEqual(['c', 'cpp', 'python', 'javascript', 'php']);
+  it('exposes fourteen languages with samples and monaco ids', () => {
+    expect(LANGUAGES.map((l) => l.id)).toEqual(['c', 'cpp', 'python', 'javascript', 'typescript', 'php', 'java', 'go', 'rust', 'ruby', 'bash', 'perl', 'lua', 'r']);
     for (const language of LANGUAGES) {
       expect(language.sample.length).toBeGreaterThan(10);
-      expect(language.mode).toBeTruthy();
+      expect(language.monaco).toBeTruthy();
+      expect(language.color).toMatch(/^#[0-9a-f]{6}$/);
     }
-    expect(EDITOR_THEMES.length).toBeGreaterThan(5);
     expect(FONT_SIZES).toContain(14);
+    expect(hasNativeDiagnostics('typescript')).toBe(true);
+    expect(hasNativeDiagnostics('javascript')).toBe(true);
+    expect(hasNativeDiagnostics('c')).toBe(false);
   });
 
   it('falls back to the default language', () => {
     expect(getLanguage('cpp').label).toBe('C++');
-    expect(getLanguage('rust').id).toBe(DEFAULT_LANGUAGE);
+    expect(getLanguage('brainfuck').id).toBe(DEFAULT_LANGUAGE);
   });
 });

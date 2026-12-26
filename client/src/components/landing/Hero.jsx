@@ -27,7 +27,7 @@ export function Hero() {
       <div className="container hero-inner">
         <motion.div className="hero-copy" variants={container} initial="hidden" animate="show">
           <motion.span className="badge badge-accent hero-badge" variants={item}>
-            <span className="hero-dot" /> Now with stdin support &amp; shareable snippets
+            <span className="hero-dot" /> New: 14 languages, IntelliSense &amp; live error checking
           </motion.span>
           <motion.h1 variants={item}>
             Write. Run. <span className="gradient-text">Ship.</span>
@@ -35,8 +35,8 @@ export function Hero() {
             Right in your browser.
           </motion.h1>
           <motion.p className="hero-sub" variants={item}>
-            xcode is a blazing-fast online editor and compiler for C, C++, Python, Node.js and PHP — plus bite-sized
-            quizzes to sharpen your skills. No setup, no sign-up.
+            xcode is a browser IDE and compiler for 14 languages — C, C++, Python, JavaScript, TypeScript, Java, Go,
+            Rust and more — with a VS Code-grade editor and bite-sized quizzes. No setup, no sign-up.
           </motion.p>
           <motion.div className="hero-actions" variants={item}>
             <Link to="/playground" className="btn btn-primary">
@@ -47,8 +47,8 @@ export function Hero() {
             </Link>
           </motion.div>
           <motion.ul className="hero-points" variants={item}>
-            <li>5 languages</li>
-            <li>Instant output</li>
+            <li>14 languages</li>
+            <li>Live diagnostics</li>
             <li>Share with a link</li>
           </motion.ul>
         </motion.div>

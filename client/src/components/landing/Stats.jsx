@@ -11,7 +11,7 @@ function Stat({ value, label, suffix = '' }) {
   const count = useCountUp(value, { enabled: inView });
   return (
     <div className="stat" ref={ref}>
-      <span className="stat-value gradient-text">
+      <span className="stat-value">
         {formatNumber(count)}
         {suffix}
       </span>
@@ -21,7 +21,7 @@ function Stat({ value, label, suffix = '' }) {
 }
 
 export function Stats({ stats, runtimes = [] }) {
-  const available = runtimes.filter((r) => r.available).length || 5;
+  const available = runtimes.filter((r) => r.available).length || 14;
   const items = [
     { label: 'Languages online', value: available },
     { label: 'Quiz questions', value: stats?.questions ?? 87 },

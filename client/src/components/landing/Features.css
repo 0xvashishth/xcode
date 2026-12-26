@@ -1,7 +1,7 @@
 .features-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1.25rem;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1.1rem;
 }
 
 .feature {
@@ -14,9 +14,9 @@
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, rgba(255, 60, 240, 0.2), rgba(124, 58, 237, 0.2));
-  border: 1px solid rgba(255, 60, 240, 0.3);
-  color: var(--accent);
+  background: rgba(124, 108, 255, 0.12);
+  border: 1px solid rgba(124, 108, 255, 0.3);
+  color: #b3a9ff;
   margin-bottom: 1.2rem;
 }
 
@@ -28,6 +28,12 @@
 .feature p {
   color: var(--muted);
   font-size: 0.95rem;
+}
+
+@media (max-width: 1100px) {
+  .features-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 @media (max-width: 900px) {

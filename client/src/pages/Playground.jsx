@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
-import { LANGUAGES, EDITOR_THEMES, FONT_SIZES, DEFAULT_LANGUAGE, getLanguage } from '../lib/languages.js';
+import { LANGUAGES, DEFAULT_LANGUAGE, getLanguage, hasNativeDiagnostics } from '../lib/languages.js';
 import { useLocalStorage } from '../hooks/useLocalStorage.js';
+import { useDiagnostics } from '../hooks/useDiagnostics.js';
 import { useToast } from '../hooks/useToast.jsx';
 import { CodeEditor } from '../components/playground/CodeEditor.jsx';
 import { OutputPanel } from '../components/playground/OutputPanel.jsx';
-import { PlayIcon, ShareIcon, ExpandIcon, TrashIcon } from '../components/Icons.jsx';
+import { ProblemsPanel } from '../components/playground/ProblemsPanel.jsx';
+import { StatusBar } from '../components/playground/StatusBar.jsx';
+import { EditorSettings, ShortcutsPopover, DEFAULT_SETTINGS } from '../components/playground/EditorSettings.jsx';
+import {
+  PlayIcon, ShareIcon, ExpandIcon, TrashIcon, WandIcon, SearchIcon, CopyIcon, DownloadIcon, SettingsIcon, KeyboardIcon, CommandIcon,
+} from '../components/Icons.jsx';
 import '../components/playground/Playground.css';
 
 export function Playground() {
@@ -14,10 +20,10 @@ export function Playground() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const containerRef = useRef(null);
+  const editorRef = useRef(null);
 
   const [languageId, setLanguageId] = useLocalStorage('xcode:language', DEFAULT_LANGUAGE);
-  const [theme, setTheme] = useLocalStorage('xcode:theme', 'one_dark');
-  const [fontSize, setFontSize] = useLocalStorage('xcode:fontSize', 14);
+  const [settings, setSettings] = useLocalStorage('xcode:editor', DEFAULT_SETTINGS);
   const [drafts, setDrafts] = useLocalStorage('xcode:drafts', {});
 
   const language = getLanguage(languageId);
@@ -30,6 +36,16 @@ export function Playground() {
   const [sharing, setSharing] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
   const [snippetTitle, setSnippetTitle] = useState('');
+  const [cursor, setCursor] = useState({ line: 1, column: 1 });
+  const [problems, setProblems] = useState([]);
+  const [tab, setTab] = useState('output');
+  const [popover, setPopover] = useState(null); // 'settings' | 'shortcuts' | null
+
+  const runtimeFor = (id) => runtimes.find((r) => r.id === id);
+  const currentRuntime = runtimeFor(languageId);
+  const unavailable = currentRuntime ? !currentRuntime.available : false;
+  const lintEnabled = settings.lint && !hasNativeDiagnostics(languageId) && (currentRuntime?.lint ?? true) && !unavailable;
+  const { diagnostics, status: lintStatus } = useDiagnostics({ language: languageId, code, enabled: lintEnabled });
 
   useEffect(() => {
     api.languages().then(setRuntimes).catch(() => setRuntimes([]));
@@ -53,6 +69,19 @@ export function Playground() {
       });
   }, [snippetId, navigate, setLanguageId, toast]);
 
+  // Close popovers on Escape / outside click
+  useEffect(() => {
+    if (!popover) return undefined;
+    const onKey = (e) => e.key === 'Escape' && setPopover(null);
+    const onClick = (e) => !e.target.closest('.popover-anchor') && setPopover(null);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onClick);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onClick);
+    };
+  }, [popover]);
+
   const changeLanguage = (nextId) => {
     if (nextId === languageId) return;
     setDrafts((d) => ({ ...d, [languageId]: code }));
@@ -61,6 +90,7 @@ export function Playground() {
     setResult(null);
     setError(null);
     setShareUrl('');
+    setProblems([]);
   };
 
   const updateCode = (value) => {
@@ -69,9 +99,10 @@ export function Playground() {
   };
 
   const run = useCallback(async () => {
-    if (running) return;
+    if (running || !code.trim()) return;
     setRunning(true);
     setError(null);
+    setTab('output');
     try {
       const data = await api.execute({ language: languageId, code, stdin });
       setResult(data);
@@ -83,7 +114,8 @@ export function Playground() {
     }
   }, [running, languageId, code, stdin]);
 
-  const share = async () => {
+  const share = useCallback(async () => {
+    if (sharing || !code.trim()) return;
     setSharing(true);
     try {
       const snippet = await api.saveSnippet({ language: languageId, code, stdin, title: snippetTitle });
@@ -101,6 +133,26 @@ export function Playground() {
     } finally {
       setSharing(false);
     }
+  }, [sharing, code, languageId, stdin, snippetTitle, navigate, toast]);
+
+  const copyCode = () =>
+    navigator.clipboard
+      ?.writeText(code)
+      .then(() => toast('Code copied', { tone: 'success' }))
+      .catch(() => toast('Copy failed', { tone: 'error' }));
+
+  const download = () => {
+    const filename = currentRuntime?.filename ?? `main.${language.id}`;
+    const blob = new Blob([code], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = snippetTitle.trim() || filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast(`Downloaded ${a.download}`, { tone: 'success' });
   };
 
   const reset = () => {
@@ -117,77 +169,101 @@ export function Playground() {
     else el.requestFullscreen?.();
   };
 
-  const runtimeFor = (id) => runtimes.find((r) => r.id === id);
-  const currentRuntime = runtimeFor(languageId);
-  const unavailable = currentRuntime ? !currentRuntime.available : false;
+  const available = LANGUAGES.filter((l) => runtimeFor(l.id)?.available !== false);
+  const offline = LANGUAGES.filter((l) => runtimeFor(l.id)?.available === false);
+  const filename = currentRuntime?.filename ?? `main.${language.id}`;
+  const errorCount = problems.filter((p) => p.severity === 'error').length;
 
   return (
     <div className="playground-page container">
       <div className="playground" ref={containerRef} data-testid="playground">
         <div className="toolbar card">
-          <div className="lang-pills" role="tablist" aria-label="Language">
-            {LANGUAGES.map((lang) => {
-              const rt = runtimeFor(lang.id);
-              return (
-                <button
-                  key={lang.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={lang.id === languageId}
-                  className={`lang-pill${lang.id === languageId ? ' active' : ''}`}
-                  style={{ '--lang-color': lang.color }}
-                  onClick={() => changeLanguage(lang.id)}
-                  title={rt && !rt.available ? `${lang.label} runtime not installed on server` : lang.label}
-                >
-                  {lang.label}
-                  {rt && !rt.available ? ' ⚠' : ''}
-                </button>
-              );
-            })}
+          <div className="toolbar-group">
+            <label htmlFor="language-select" className="sr-only">
+              Language
+            </label>
+            <select
+              id="language-select"
+              className="select select-lang"
+              value={languageId}
+              onChange={(e) => changeLanguage(e.target.value)}
+              style={{ '--lang-color': language.color }}
+            >
+              <optgroup label="Available">
+                {available.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.label}
+                  </option>
+                ))}
+              </optgroup>
+              {offline.length > 0 && (
+                <optgroup label="Not installed on this server">
+                  {offline.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.label} (offline)
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
           </div>
 
           <span className="toolbar-spacer" />
 
-          <div className="toolbar-group">
-            <label htmlFor="theme-select">Theme</label>
-            <select id="theme-select" className="select" value={theme} onChange={(e) => setTheme(e.target.value)}>
-              {EDITOR_THEMES.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="toolbar-group">
-            <label htmlFor="font-select">Font</label>
-            <select
-              id="font-select"
-              className="select"
-              value={fontSize}
-              onChange={(e) => setFontSize(Number(e.target.value))}
-              style={{ minWidth: 80 }}
-            >
-              {FONT_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size}px
-                </option>
-              ))}
-            </select>
+          <div className="toolbar-actions">
+            <button type="button" className="btn btn-icon" onClick={() => editorRef.current?.format()} title="Format document (Shift+Alt+F)" aria-label="Format document">
+              <WandIcon width={17} height={17} />
+            </button>
+            <button type="button" className="btn btn-icon" onClick={() => editorRef.current?.find()} title="Find / replace (Ctrl+F)" aria-label="Find and replace">
+              <SearchIcon width={17} height={17} />
+            </button>
+            <button type="button" className="btn btn-icon" onClick={() => editorRef.current?.commandPalette()} title="Command palette (F1)" aria-label="Command palette">
+              <CommandIcon width={17} height={17} />
+            </button>
+            <button type="button" className="btn btn-icon" onClick={copyCode} title="Copy code" aria-label="Copy code">
+              <CopyIcon width={17} height={17} />
+            </button>
+            <button type="button" className="btn btn-icon" onClick={download} title="Download file" aria-label="Download file">
+              <DownloadIcon width={17} height={17} />
+            </button>
+            <button type="button" className="btn btn-icon" onClick={reset} title="Reset to sample" aria-label="Reset code">
+              <TrashIcon width={17} height={17} />
+            </button>
+            <button type="button" className="btn btn-icon" onClick={toggleFullscreen} title="Toggle fullscreen" aria-label="Toggle fullscreen">
+              <ExpandIcon width={17} height={17} />
+            </button>
+            <span className="popover-anchor">
+              <button
+                type="button"
+                className={`btn btn-icon${popover === 'shortcuts' ? ' active' : ''}`}
+                onClick={() => setPopover((p) => (p === 'shortcuts' ? null : 'shortcuts'))}
+                title="Keyboard shortcuts"
+                aria-label="Keyboard shortcuts"
+                aria-expanded={popover === 'shortcuts'}
+              >
+                <KeyboardIcon width={17} height={17} />
+              </button>
+              {popover === 'shortcuts' && <ShortcutsPopover />}
+            </span>
+            <span className="popover-anchor">
+              <button
+                type="button"
+                className={`btn btn-icon${popover === 'settings' ? ' active' : ''}`}
+                onClick={() => setPopover((p) => (p === 'settings' ? null : 'settings'))}
+                title="Editor settings"
+                aria-label="Editor settings"
+                aria-expanded={popover === 'settings'}
+              >
+                <SettingsIcon width={17} height={17} />
+              </button>
+              {popover === 'settings' && (
+                <EditorSettings settings={settings} onChange={setSettings} onReset={() => setSettings(DEFAULT_SETTINGS)} />
+              )}
+            </span>
           </div>
 
-          <button type="button" className="btn btn-icon" onClick={reset} title="Reset to sample" aria-label="Reset code">
-            <TrashIcon width={18} height={18} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={toggleFullscreen}
-            title="Toggle fullscreen"
-            aria-label="Toggle fullscreen"
-          >
-            <ExpandIcon width={18} height={18} />
-          </button>
-          <button type="button" className="btn btn-sm" onClick={share} disabled={sharing || !code.trim()}>
+          <span className="toolbar-divider" />
+          <button type="button" className="btn btn-sm" onClick={share} disabled={sharing || !code.trim()} title="Save & share (Ctrl+S)">
             <ShareIcon width={16} height={16} /> {sharing ? 'Saving…' : 'Share'}
           </button>
           <button
@@ -202,7 +278,7 @@ export function Playground() {
         </div>
 
         {shareUrl && (
-          <div className="share-box card" role="status">
+          <div className="notice card notice-info" role="status">
             <ShareIcon width={16} height={16} />
             <span>Share link:</span>
             <code className="mono">{shareUrl}</code>
@@ -222,42 +298,60 @@ export function Playground() {
         )}
 
         {unavailable && (
-          <div className="share-box card" role="alert" style={{ borderColor: 'rgba(245,158,11,0.5)', background: 'rgba(245,158,11,0.08)' }}>
-            The {language.label} runtime is not installed on this server, so code cannot be executed. You can still
-            edit and share it.
+          <div className="notice card notice-warn" role="alert">
+            The {language.label} runtime is not installed on this server, so code cannot be executed here. Editing,
+            highlighting and sharing still work.
           </div>
         )}
 
         <div className="workspace">
           <div className="editor-pane card">
             <div className="pane-head">
-              <span className="dots">
-                <span className="dot red" />
-                <span className="dot amber" />
-                <span className="dot green" />
+              <span className="file-tab">
+                <span className="file-dot" style={{ background: language.color }} />
+                <input
+                  className="mono file-name"
+                  aria-label="Snippet title"
+                  placeholder={filename}
+                  value={snippetTitle}
+                  onChange={(e) => setSnippetTitle(e.target.value)}
+                />
               </span>
-              <input
-                className="mono"
-                aria-label="Snippet title"
-                placeholder={`main.${language.id === 'javascript' ? 'js' : language.id === 'python' ? 'py' : language.id}`}
-                value={snippetTitle}
-                onChange={(e) => setSnippetTitle(e.target.value)}
-                style={{ background: 'transparent', border: 'none', color: 'inherit', textAlign: 'center', flex: 1, outline: 'none' }}
-              />
-              <span className="badge" style={{ borderColor: language.color, color: language.color }}>
-                {language.label}
+              <span className="pane-head-right">
+                {errorCount > 0 && (
+                  <button type="button" className="badge badge-red" onClick={() => setTab('problems')}>
+                    {errorCount} {errorCount === 1 ? 'error' : 'errors'}
+                  </button>
+                )}
+                <span className="badge">{language.label}</span>
               </span>
             </div>
             <div className="editor-host">
               <CodeEditor
+                ref={editorRef}
                 value={code}
                 onChange={updateCode}
-                mode={language.mode}
-                theme={theme}
-                fontSize={fontSize}
+                language={language.monaco}
+                path={`${language.id}/${filename}`}
+                theme={settings.theme}
+                fontSize={settings.fontSize}
+                minimap={settings.minimap}
+                wordWrap={settings.wordWrap}
+                diagnostics={diagnostics}
                 onRun={run}
+                onSave={share}
+                onCursorChange={setCursor}
+                onProblemsChange={setProblems}
               />
             </div>
+            <StatusBar
+              cursor={cursor}
+              language={language}
+              problems={problems}
+              lintStatus={hasNativeDiagnostics(languageId) ? 'ok' : lintEnabled ? lintStatus : 'unsupported'}
+              runtime={currentRuntime}
+              onProblemsClick={() => setTab('problems')}
+            />
           </div>
 
           <div className="io-pane">
@@ -274,8 +368,24 @@ export function Playground() {
                 onChange={(e) => setStdin(e.target.value)}
               />
             </div>
-            <div className="card output-panel-wrap" style={{ flex: 1, display: 'flex' }}>
-              <OutputPanel result={result} error={error} running={running} />
+            <div className="card results-pane">
+              <div className="tabs" role="tablist" aria-label="Results">
+                <button type="button" role="tab" aria-selected={tab === 'output'} className={`tab${tab === 'output' ? ' active' : ''}`} onClick={() => setTab('output')}>
+                  Output
+                </button>
+                <button type="button" role="tab" aria-selected={tab === 'problems'} className={`tab${tab === 'problems' ? ' active' : ''}`} onClick={() => setTab('problems')}>
+                  Problems {problems.length > 0 && <span className="tab-count">{problems.length}</span>}
+                </button>
+              </div>
+              {tab === 'output' ? (
+                <OutputPanel result={result} error={error} running={running} />
+              ) : (
+                <ProblemsPanel
+                  problems={problems}
+                  status={hasNativeDiagnostics(languageId) ? 'ok' : lintEnabled ? lintStatus : 'unsupported'}
+                  onSelect={(p) => editorRef.current?.gotoLine(p.line, p.column)}
+                />
+              )}
             </div>
           </div>
         </div>

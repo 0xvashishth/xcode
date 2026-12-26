@@ -13,26 +13,57 @@ there is nothing native to compile).
 
 ## Features
 
-- **Playground** — write and run **C, C++, Python, Node.js and PHP** in the browser with
-  syntax highlighting, autocompletion, 11 editor themes and adjustable font size
-  (preferences and per-language drafts are remembered).
-- **Standard input** — feed data to your program through stdin (this was the "user input
-  work remaining" item in the original README).
-- **Shareable snippets** — save any program and get a short link (`/playground/<id>`).
+- **14 languages** — C, C++, Python, JavaScript, TypeScript, PHP, Java, Go, Rust, Ruby,
+  Bash, Perl, Lua and R. Every language is wired up in the API; languages whose toolchain
+  is not installed on the server are still shown in the editor (with full highlighting and
+  sharing) but marked *offline* and cannot be executed.
+- **Browser IDE powered by Monaco** (the editor behind VS Code): IntelliSense for
+  JavaScript/TypeScript, keyword + snippet completion for every other language,
+  multi-cursor, find & replace, format document, command palette, minimap, bracket-pair
+  colouring, sticky scroll, code folding, 12 themes, adjustable font size, word wrap —
+  preferences and per-language drafts are remembered.
+- **Live error checking** — JavaScript/TypeScript are type-checked in the browser; every
+  other language is syntax-checked by its real compiler via `POST /api/lint` (debounced as
+  you type) and surfaced as red squiggles, a Problems panel and a status-bar counter.
+- **Standard input** — feed data to your program through stdin.
+- **Shareable snippets** — save any program (Ctrl+S) and get a short link
+  (`/playground/<id>`); download or copy the file with one click.
 - **Quizzes** — six curated quizzes (HTML, Python, C++, Node.js, PHP, C) graded
   server-side with a per-quiz leaderboard and an answer review.
-- **Contact form** — messages are stored in SQLite instead of a third-party form service.
+- **Contact form** — delivered through [Formspree](https://formspree.io) like the original
+  project (endpoint configurable via `VITE_FORMSPREE_ENDPOINT`).
 - **Landing page** — animated hero with a live "typing" code window, scroll-reveal
-  sections, language marquee, animated stat counters and glowing cards (Framer Motion + CSS).
+  sections, language marquee and animated stat counters (Framer Motion + CSS), in a calm
+  single-accent dark palette.
 - **Safe execution** — every run happens in a fresh temp directory with a hard time limit,
-  bounded output, a minimal environment and automatic cleanup. Missing runtimes (e.g. PHP
-  not installed) are reported gracefully instead of failing.
+  bounded output, a minimal environment and automatic cleanup.
 
 ## Quick start
 
 Requirements: **Node.js ≥ 22.13** (for the built-in `node:sqlite` module — no native
-add-ons to compile) and `make`. For code execution you also want `gcc`, `g++`,
-`python3` and/or `php` on the `PATH` — whichever are missing simply show up as *offline*.
+add-ons to compile) and `make`. Code execution uses whatever toolchains are on the `PATH`;
+anything missing simply shows up as *offline* in the UI:
+
+| Language   | Needs on `PATH`   | Run command                                  | Syntax check            |
+| ---------- | ----------------- | -------------------------------------------- | ----------------------- |
+| C          | `gcc`             | `gcc -std=c11` → `./program`                 | `gcc -fsyntax-only`     |
+| C++        | `g++`             | `g++ -std=c++17` → `./program`               | `g++ -fsyntax-only`     |
+| Python     | `python3`         | `python3 main.py`                            | `ast.parse`             |
+| JavaScript | `node`            | `node main.js`                               | `node --check`          |
+| TypeScript | `node` ≥ 22.6     | `node --experimental-strip-types main.ts`    | `node --check`          |
+| PHP        | `php`             | `php main.php`                               | `php -l`                |
+| Java       | `javac`, `java`   | `javac Main.java` → `java Main`              | `javac -Xlint:all`      |
+| Go         | `go`              | `go build` → `./program`                     | `gofmt -e`              |
+| Rust       | `rustc`           | `rustc --edition 2021` → `./program`         | `rustc --emit=metadata` |
+| Ruby       | `ruby`            | `ruby main.rb`                               | `ruby -c`               |
+| Bash       | `bash`            | `bash main.sh`                               | `bash -n`               |
+| Perl       | `perl`            | `perl main.pl`                               | `perl -c`               |
+| Lua        | `lua`             | `lua main.lua`                               | `luac -p`               |
+| R          | `Rscript`         | `Rscript main.r`                             | `parse()`               |
+
+Adding a language is one entry in `server/src/services/languages.js` (toolchain, run /
+compile / lint commands and an output parser) plus one entry in
+`client/src/lib/languages.js` (Monaco language id, sample program, colour).
 
 ```bash
 make install   # install all dependencies (root + client + server workspaces)
@@ -74,12 +105,13 @@ All commands:
 │       ├── pages/                      # Landing, Playground, Quizzes, Quiz, NotFound
 │       ├── components/                 # Navbar, Footer, ContactModal, QuizCard, …
 │       │   ├── landing/                # Hero, CodeWindow, Features, Stats, …
-│       │   ├── playground/             # CodeEditor (Ace), OutputPanel
+│       │   ├── playground/             # CodeEditor (Monaco), OutputPanel, ProblemsPanel, StatusBar, EditorSettings
 │       │   └── quiz/                   # QuestionCard, ScoreCard, Leaderboard
-│       ├── hooks/                      # useLocalStorage, useTypewriter, useCountUp, useToast
-│       ├── lib/                        # api client, quiz engine, language config, formatters
+│       ├── hooks/                      # useLocalStorage, useDiagnostics, useTypewriter, useCountUp, useToast
+│       ├── lib/                        # api client, quiz engine, language config, formspree, formatters
+│       │   └── monaco/                 # local Monaco bundle + workers, themes, completions, diagnostics→markers
 │       ├── styles/global.css           # design tokens, utilities, keyframes
-│       └── test/                       # setup, render helpers, editor stubs
+│       └── test/                       # setup, render helpers, Monaco test doubles
 └── server/                 # Node.js + Express + node:sqlite (built-in)
     ├── src/
     │   ├── index.js        # entrypoint
@@ -101,16 +133,15 @@ All endpoints are under `/api` and speak JSON.
 | Method | Path                          | Description                                         |
 | ------ | ----------------------------- | --------------------------------------------------- |
 | GET    | `/health`                     | Liveness probe                                      |
-| GET    | `/languages`                  | Supported languages and whether each runtime exists |
+| GET    | `/languages`                  | Supported languages, filenames and runtime availability |
 | POST   | `/execute`                    | `{ language, code, stdin? }` → stdout/stderr/exit   |
+| POST   | `/lint`                       | `{ language, code }` → `{ supported, diagnostics[] }` (line/column/severity/message) |
 | GET    | `/quizzes`                    | Quiz catalogue with attempt stats                   |
 | GET    | `/quizzes/:slug`              | Questions for a quiz (answers are never sent)       |
 | POST   | `/quizzes/:slug/submit`       | `{ answers: {questionId: choice}, player? }` → score |
 | GET    | `/quizzes/:slug/attempts`     | Leaderboard (`?limit=`)                             |
 | POST   | `/snippets`                   | Save `{ language, code, stdin?, title? }` → `{ id }`|
 | GET    | `/snippets/:id`               | Load a shared snippet                               |
-| POST   | `/contact`                    | Store a contact message (validated)                 |
-| GET    | `/contact`, `/contact/:id`    | Read stored messages                                |
 | GET    | `/stats`                      | Aggregate counters for the landing page             |
 
 Errors are always `{ "error": "...", "details"?: {...} }` with a meaningful status code
@@ -130,21 +161,23 @@ The server reads these environment variables (see `server/.env.example`):
 | `EXEC_TMP_DIR`    | `server/tmp`          | Where per-run work directories are made  |
 | `CLIENT_DIST`     | `client/dist`         | Built client to serve in production      |
 
-The client can point at a different API with `VITE_API_URL` (defaults to `/api`).
+The client can point at a different API with `VITE_API_URL` (defaults to `/api`) and at a
+different Formspree form with `VITE_FORMSPREE_ENDPOINT` (see `client/.env.example`).
 
 ## Testing
 
 Both workspaces use [Vitest](https://vitest.dev) with V8 coverage and **80 % thresholds for
 lines, branches, functions and statements** — `make test` fails if any of them drops below.
 
-- **Server** (`server/tests`): unit tests for every service (quiz grading, contact
-  validation, snippet ids, stats, the code runner with an injected fake executor) plus
-  integration tests for the runner against the real toolchains (skipped automatically when a
-  compiler is not installed) and `supertest` coverage of every route and error path.
+- **Server** (`server/tests`): unit tests for every service (quiz grading, snippet ids,
+  stats, the language registry and every compiler-output parser with canned output, the
+  code runner and linter with an injected fake executor) plus integration tests against the
+  real toolchains (skipped automatically when a compiler is not installed) and `supertest`
+  coverage of every route and error path.
 - **Client** (`client/src/**/*.test.jsx`): React Testing Library tests for every page,
-  component and hook, including the full quiz flow, playground run/share/load, the
-  contact modal, routing and the landing-page animations (the Ace editor is swapped for a
-  textarea stub in jsdom).
+  component and hook, including the full quiz flow, playground run/lint/share/load, the
+  Monaco themes/completions/diagnostics layer, the Formspree contact form, routing and the
+  landing-page animations (Monaco is swapped for a textarea-backed test double in jsdom).
 
 ## Notes on the migration
 
@@ -155,6 +188,9 @@ lines, branches, functions and statements** — `make test` fails if any of them
   corrected (e.g. "REPL stands for…", Python `strip()`, C "real number").
 - The code runner is a hardened Node.js replacement for `compiler.php`: no shell
   interpolation, per-run temp directories, timeouts, output limits and path scrubbing.
+- The Ace editor was replaced by Monaco, bundled locally (no CDN) with only the language
+  contributions the app needs; the playground route is lazy-loaded so the landing page stays
+  small.
 
 ## Security note
 

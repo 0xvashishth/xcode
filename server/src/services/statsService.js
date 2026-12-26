@@ -24,7 +24,6 @@ export function createStatsService(db) {
         attempts: count('attempts'),
         executions: count('executions'),
         snippets: count('snippets'),
-        messages: count('contact_messages'),
         executionsByLanguage: perLanguage.all().map((row) => ({ language: row.language, runs: row.runs })),
       };
     },

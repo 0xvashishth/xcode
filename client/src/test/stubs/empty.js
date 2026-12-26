@@ -1,2 +1,2 @@
-// Stub for ace-builds modes/themes/extensions in the jsdom test environment.
+// Empty stub for Monaco bundle/worker modules in the jsdom test environment.
 export default {};

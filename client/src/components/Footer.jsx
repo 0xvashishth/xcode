@@ -11,8 +11,8 @@ export function Footer({ onContact }) {
         <div className="footer-brand">
           <Logo />
           <p className="muted">
-            Write, run and share code in five languages — then test what you know with quizzes. Built with React,
-            Node.js and SQLite.
+            A browser IDE for 14 languages with live diagnostics and shareable snippets — plus quizzes to test what
+            you know. Built with React, Node.js and SQLite.
           </p>
         </div>
         <div className="footer-col">
@@ -22,8 +22,7 @@ export function Footer({ onContact }) {
           <Link to="/#features">Features</Link>
         </div>
         <div className="footer-col">
-          <h4>Company</h4>
-          <Link to="/#about">About</Link>
+          <h4>Connect</h4>
           <button type="button" onClick={onContact}>
             Contact
           </button>

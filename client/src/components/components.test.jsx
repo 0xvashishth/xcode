@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithProviders, mockFetch, SAMPLE_QUIZZES, SAMPLE_LANGUAGES } from '../test/utils.jsx';
+import { renderWithProviders, SAMPLE_QUIZZES, SAMPLE_LANGUAGES } from '../test/utils.jsx';
 import { Navbar } from './Navbar.jsx';
 import { Footer } from './Footer.jsx';
 import { Logo } from './Logo.jsx';
@@ -15,7 +15,6 @@ import { Features, FEATURES } from './landing/Features.jsx';
 import { LanguageMarquee } from './landing/LanguageMarquee.jsx';
 import { Stats } from './landing/Stats.jsx';
 import { QuizShowcase } from './landing/QuizShowcase.jsx';
-import { About } from './landing/About.jsx';
 import { CTA } from './landing/CTA.jsx';
 import { Reveal } from './landing/Reveal.jsx';
 
@@ -119,8 +118,9 @@ describe('ContactModal', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('submits the form and shows success', async () => {
-    const fetchMock = mockFetch({ 'POST /contact': { message: 'ok', id: 1 } });
+  it('submits the form to Formspree and shows success', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }));
+    vi.stubGlobal('fetch', fetchMock);
     const onClose = vi.fn();
     renderWithProviders(<ContactModal open onClose={onClose} />);
     const user = userEvent.setup();
@@ -130,23 +130,33 @@ describe('ContactModal', () => {
     await user.type(screen.getByLabelText('Message'), 'Hello');
     await user.click(screen.getByText('Send message'));
     await screen.findByText('Message sent!');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: 'Ada', email: 'ada@example.com', phone: '123', message: 'Hello' });
+    expect(fetchMock.mock.calls[0][0]).toMatch(/formspree\.io/);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: 'Ada', email: 'ada@example.com', number: '123', concern: 'Hello' });
     await user.click(screen.getByText('Done'));
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('shows field errors from the server and generic errors', async () => {
-    mockFetch({ 'POST /contact': { __status: 400, error: 'Validation failed', details: { email: 'Email address is invalid' } } });
+  it('validates locally, shows Formspree field errors and generic errors', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
     renderWithProviders(<ContactModal open onClose={() => {}} />);
     fireEvent.click(screen.getByText('Send message'));
-    expect(await screen.findByText('Email address is invalid')).toBeInTheDocument();
-    // typing clears the field error
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.co' } });
-    expect(screen.queryByText('Email address is invalid')).toBeNull();
+    expect(await screen.findByText('Name is required')).toBeInTheDocument();
+    expect(screen.getByText('Email is required')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
 
-    mockFetch({ 'POST /contact': { __status: 500, error: 'Internal server error' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.co' } });
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hi' } });
+    expect(screen.queryByText('Name is required')).toBeNull();
+
+    fetchMock.mockImplementation(async () => ({ ok: false, status: 422, json: async () => ({ errors: [{ field: 'email', message: 'should be an email' }] }) }));
     fireEvent.click(screen.getByText('Send message'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Internal server error');
+    expect(await screen.findByText('should be an email')).toBeInTheDocument();
+
+    fetchMock.mockImplementation(async () => { throw new TypeError('offline'); });
+    fireEvent.click(screen.getByText('Send message'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Could not reach/);
   });
 
   it('closes on escape, backdrop click and cancel', async () => {
@@ -194,7 +204,7 @@ describe('Landing sections', () => {
 
   it('LanguageMarquee marks offline runtimes', () => {
     render(<LanguageMarquee runtimes={SAMPLE_LANGUAGES} />);
-    expect(screen.getAllByText('offline')).toHaveLength(2);
+    expect(screen.getAllByText('offline')).toHaveLength(4);
     expect(screen.getAllByText('Python')).toHaveLength(2);
     const { container } = render(<LanguageMarquee />);
     expect(container.querySelectorAll('.badge-amber')).toHaveLength(0);
@@ -216,16 +226,14 @@ describe('Landing sections', () => {
     expect(screen.getByRole('link', { name: /Browse all quizzes/ })).toHaveAttribute('href', '/quizzes');
   });
 
-  it('About, CTA and Reveal render', () => {
+  it('CTA and Reveal render', () => {
     renderWithProviders(
       <>
-        <About />
         <CTA />
         <Reveal as="section" data-testid="reveal">child</Reveal>
         <Reveal>fallback</Reveal>
       </>,
     );
-    expect(screen.getByText('Under the hood')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Launch playground/ })).toHaveAttribute('href', '/playground');
     expect(screen.getByTestId('reveal').tagName).toBe('SECTION');
     expect(screen.getByText('fallback').tagName).toBe('DIV');

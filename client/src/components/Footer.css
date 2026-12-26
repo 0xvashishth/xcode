@@ -2,7 +2,7 @@
   border-top: 1px solid var(--border);
   padding: 3.5rem 0 2rem;
   margin-top: 2rem;
-  background: linear-gradient(180deg, transparent, rgba(124, 58, 237, 0.06));
+  background: linear-gradient(180deg, transparent, rgba(124, 108, 255, 0.05));
 }
 
 .footer-inner {

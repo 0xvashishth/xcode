@@ -13,7 +13,7 @@
 }
 
 .navbar.scrolled {
-  background: rgba(11, 7, 20, 0.72);
+  background: rgba(12, 14, 20, 0.75);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-bottom-color: var(--border);
@@ -44,10 +44,7 @@
 }
 
 .logo-word-accent {
-  background: var(--gradient);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent);
 }
 
 .navbar-links {
@@ -103,7 +100,7 @@
   }
 
   .navbar {
-    background: rgba(11, 7, 20, 0.85);
+    background: rgba(12, 14, 20, 0.88);
     backdrop-filter: blur(16px);
   }
 
@@ -112,7 +109,7 @@
     flex-direction: column;
     gap: 0.25rem;
     padding: 0.5rem 1.25rem 1rem;
-    background: #0e0919;
+    background: #0f1218;
     border-bottom: 1px solid var(--border);
     overflow: hidden;
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);

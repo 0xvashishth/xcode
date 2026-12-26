@@ -18,7 +18,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('ace-builds') || id.includes('react-ace')) return 'ace';
           if (id.includes('framer-motion')) return 'motion';
           if (id.includes('node_modules/react') || id.includes('react-router')) return 'react';
           return undefined;

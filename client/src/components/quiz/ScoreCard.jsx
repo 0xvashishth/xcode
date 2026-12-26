@@ -37,8 +37,8 @@ export function ScoreCard({ result, questions, onRetry }) {
             />
             <defs>
               <linearGradient id="score-grad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="#ff3cf0" />
-                <stop offset="1" stopColor="#22d3ee" />
+                <stop offset="0" stopColor="#7c6cff" />
+                <stop offset="1" stopColor="#3ecf8e" />
               </linearGradient>
             </defs>
           </svg>

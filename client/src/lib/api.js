@@ -47,6 +47,7 @@ export const api = {
   health: (opts) => request('/health', opts),
   languages: (opts) => request('/languages', opts).then((d) => d.languages),
   execute: (payload, opts) => request('/execute', { method: 'POST', body: payload, ...opts }),
+  lint: (payload, opts) => request('/lint', { method: 'POST', body: payload, ...opts }),
   quizzes: (opts) => request('/quizzes', opts).then((d) => d.quizzes),
   quiz: (slug, opts) => request(`/quizzes/${encodeURIComponent(slug)}`, opts),
   submitQuiz: (slug, payload, opts) =>
@@ -54,7 +55,6 @@ export const api = {
   attempts: (slug, limit = 10, opts) =>
     request(`/quizzes/${encodeURIComponent(slug)}/attempts?limit=${limit}`, opts).then((d) => d.attempts),
   stats: (opts) => request('/stats', opts),
-  contact: (payload, opts) => request('/contact', { method: 'POST', body: payload, ...opts }),
   saveSnippet: (payload, opts) => request('/snippets', { method: 'POST', body: payload, ...opts }),
   snippet: (id, opts) => request(`/snippets/${encodeURIComponent(id)}`, opts),
 };

@@ -54,6 +54,26 @@ describe('API', () => {
       expect(res.body.error).toMatch(/Unsupported language/);
     });
 
+    it('POST /api/lint returns diagnostics', async () => {
+      const res = await request(app).post('/api/lint').send({ language: 'c', code: 'oops' });
+      expect(res.status).toBe(200);
+      expect(res.body.diagnostics).toHaveLength(1);
+      const clean = await request(app).post('/api/lint').send({ language: 'c', code: 'fine' });
+      expect(clean.body.diagnostics).toEqual([]);
+    });
+
+    it('POST /api/lint validates through the runner', async () => {
+      const runner = fakeRunner({
+        lint: async () => {
+          const { badRequest } = await import('../src/errors.js');
+          throw badRequest('Unsupported language');
+        },
+      });
+      const { app: errApp } = testApp({ runner });
+      const res = await request(errApp).post('/api/lint');
+      expect(res.status).toBe(400);
+    });
+
     it('POST /api/execute handles a missing body', async () => {
       const runner = fakeRunner({
         run: async ({ language }) => {
@@ -116,29 +136,6 @@ describe('API', () => {
     });
   });
 
-  describe('contact', () => {
-    it('POST /api/contact stores a message', async () => {
-      const res = await request(app)
-        .post('/api/contact')
-        .send({ name: 'Ada', email: 'ada@example.com', message: 'Hi!' });
-      expect(res.status).toBe(201);
-      expect(res.body.id).toBe(1);
-      const list = await request(app).get('/api/contact?limit=10');
-      expect(list.body.messages).toHaveLength(1);
-      const one = await request(app).get('/api/contact/1');
-      expect(one.body).toMatchObject({ name: 'Ada', email: 'ada@example.com' });
-      const missing = await request(app).get('/api/contact/42');
-      expect(missing.status).toBe(404);
-    });
-
-    it('POST /api/contact returns field errors', async () => {
-      const res = await request(app).post('/api/contact').send({ email: 'nope' });
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('Validation failed');
-      expect(res.body.details).toMatchObject({ name: 'Name is required', email: 'Email address is invalid' });
-    });
-  });
-
   describe('snippets', () => {
     it('POST + GET /api/snippets round-trips', async () => {
       const created = await request(app).post('/api/snippets').send({ language: 'c', code: 'int main(){}', title: 'T' });
@@ -164,7 +161,7 @@ describe('API', () => {
     });
 
     it('rejects malformed JSON', async () => {
-      const res = await request(app).post('/api/contact').set('Content-Type', 'application/json').send('{bad json');
+      const res = await request(app).post('/api/snippets').set('Content-Type', 'application/json').send('{bad json');
       expect(res.status).toBe(400);
       expect(res.body.error).toBe('Malformed JSON body');
     });
@@ -221,7 +218,7 @@ describe('API', () => {
       const defaultApp = createApp({ config: { tmpDir: tmp, clientDist: '/missing' } });
       const res = await request(defaultApp).get('/api/languages');
       expect(res.status).toBe(200);
-      expect(res.body.languages.length).toBe(5);
+      expect(res.body.languages.length).toBe(14);
       defaultApp.locals.db.close();
       fs.rmSync(tmp, { recursive: true, force: true });
     });

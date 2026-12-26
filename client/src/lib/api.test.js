@@ -50,21 +50,21 @@ describe('api client', () => {
     await api.submitQuiz('c++', { answers: {} });
     await api.snippet('ab/cd');
     await api.saveSnippet({ language: 'c', code: 'x' });
-    await api.contact({ name: 'a' });
+    await api.lint({ language: 'c', code: 'x' });
     await api.stats();
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
       '/api/quizzes/c%2B%2B',
       '/api/quizzes/c%2B%2B/submit',
       '/api/snippets/ab%2Fcd',
       '/api/snippets',
-      '/api/contact',
+      '/api/lint',
       '/api/stats',
     ]);
   });
 
   it('throws ApiError with server message and details', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'Validation failed', details: { name: 'x' } }, 400)));
-    const error = await request('/contact', { method: 'POST', body: {} }).catch((e) => e);
+    const error = await request('/snippets', { method: 'POST', body: {} }).catch((e) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error.status).toBe(400);
     expect(error.message).toBe('Validation failed');

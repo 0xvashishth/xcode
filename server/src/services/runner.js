@@ -3,51 +3,9 @@ import fs from 'node:fs';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { badRequest, unavailable } from '../errors.js';
+import { LANGUAGES, describeLanguage } from './languages.js';
 
-/**
- * Supported languages. `compile` (optional) and `run` return [command, args].
- * `binary` is the executable that must exist on PATH for the language to be
- * reported as available.
- */
-export const LANGUAGES = {
-  c: {
-    id: 'c',
-    label: 'C',
-    extension: 'c',
-    binary: 'gcc',
-    compile: (src, out) => ['gcc', [src, '-O1', '-std=c11', '-o', out, '-lm']],
-    run: (_src, out) => [out, []],
-  },
-  cpp: {
-    id: 'cpp',
-    label: 'C++',
-    extension: 'cpp',
-    binary: 'g++',
-    compile: (src, out) => ['g++', [src, '-O1', '-std=c++17', '-o', out]],
-    run: (_src, out) => [out, []],
-  },
-  python: {
-    id: 'python',
-    label: 'Python',
-    extension: 'py',
-    binary: 'python3',
-    run: (src) => ['python3', ['-u', src]],
-  },
-  javascript: {
-    id: 'javascript',
-    label: 'Node.js',
-    extension: 'js',
-    binary: 'node',
-    run: (src) => ['node', [src]],
-  },
-  php: {
-    id: 'php',
-    label: 'PHP',
-    extension: 'php',
-    binary: 'php',
-    run: (src) => ['php', [src]],
-  },
-};
+export { LANGUAGES };
 
 /** Locate an executable on PATH. Returns the full path or null. */
 export function findExecutable(name, pathEnv = process.env.PATH ?? '') {
@@ -67,7 +25,7 @@ export function findExecutable(name, pathEnv = process.env.PATH ?? '') {
  * Spawn a process with a hard timeout and bounded output capture.
  * Never rejects for process-level failures; returns a result object instead.
  */
-export function execute(command, args, { cwd, stdin = '', timeoutMs = 5000, maxOutput = 65536 } = {}) {
+export function execute(command, args, { cwd, stdin = '', timeoutMs = 5000, maxOutput = 65536, env = {} } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
     let stdout = '';
@@ -76,7 +34,7 @@ export function execute(command, args, { cwd, stdin = '', timeoutMs = 5000, maxO
     let timedOut = false;
     let settled = false;
 
-    const child = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: sandboxEnv() });
+    const child = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...sandboxEnv(), ...env } });
 
     const finish = (exitCode, signal, error) => {
       if (settled) return;
@@ -150,7 +108,7 @@ function sandboxEnv() {
  * @param {Function} [options.locate]      injectable executable locator (tests)
  */
 export function createRunner({
-  tmpDir,
+  tmpDir = path.join(process.cwd(), 'tmp'),
   timeoutMs = 5000,
   maxOutput = 65536,
   maxCodeLength = 65536,
@@ -161,19 +119,15 @@ export function createRunner({
 
   function isAvailable(languageId) {
     if (!availability.has(languageId)) {
-      availability.set(languageId, locate(LANGUAGES[languageId].binary) !== null);
+      const spec = LANGUAGES[languageId];
+      const available = spec.detect ? spec.detect(locate) : spec.binaries.every((bin) => locate(bin) !== null);
+      availability.set(languageId, Boolean(available));
     }
     return availability.get(languageId);
   }
 
   function listLanguages() {
-    return Object.values(LANGUAGES).map((language) => ({
-      id: language.id,
-      label: language.label,
-      extension: language.extension,
-      compiled: typeof language.compile === 'function',
-      available: isAvailable(language.id),
-    }));
+    return Object.values(LANGUAGES).map((spec) => describeLanguage(spec, isAvailable(spec.id)));
   }
 
   function validate({ language, code, stdin }) {
@@ -194,21 +148,27 @@ export function createRunner({
     }
   }
 
+  /** Create a work dir with the source file written; returns a context for the spec callbacks. */
+  async function prepare(spec, code) {
+    await mkdir(tmpDir, { recursive: true });
+    const workDir = await mkdtemp(path.join(tmpDir, 'run-'));
+    const source = path.join(workDir, spec.filename ?? `main.${spec.extension}`);
+    await writeFile(source, code, 'utf8');
+    const ctx = { source, binary: path.join(workDir, 'program'), workDir, tmpDir };
+    const env = spec.env ? spec.env(ctx) : {};
+    return { ctx, env, workDir };
+  }
+
   async function run({ language, code, stdin = '' }) {
     validate({ language, code, stdin });
     const spec = LANGUAGES[language];
-    await mkdir(tmpDir, { recursive: true });
-    const workDir = await mkdtemp(path.join(tmpDir, 'run-'));
-    const source = path.join(workDir, `main.${spec.extension}`);
-    const binary = path.join(workDir, 'program');
     const started = Date.now();
+    const { ctx, env, workDir } = await prepare(spec, code);
 
     try {
-      await writeFile(source, code, 'utf8');
-
       if (spec.compile) {
-        const [cmd, args] = spec.compile(source, binary);
-        const compiled = await exec(cmd, args, { cwd: workDir, timeoutMs: Math.max(timeoutMs, 15000), maxOutput });
+        const [cmd, args] = spec.compile(ctx);
+        const compiled = await exec(cmd, args, { cwd: workDir, timeoutMs: Math.max(timeoutMs, 15000), maxOutput, env });
         if (compiled.exitCode !== 0) {
           return {
             language,
@@ -224,8 +184,8 @@ export function createRunner({
         }
       }
 
-      const [cmd, args] = spec.run(source, binary);
-      const result = await exec(cmd, args, { cwd: workDir, stdin, timeoutMs, maxOutput });
+      const [cmd, args] = spec.run(ctx);
+      const result = await exec(cmd, args, { cwd: workDir, stdin, timeoutMs, maxOutput, env });
       return {
         language,
         phase: 'run',
@@ -247,5 +207,39 @@ export function createRunner({
     }
   }
 
-  return { run, listLanguages, isAvailable, languages: LANGUAGES };
+  /**
+   * Syntax-check a program without running it.
+   * Returns `{ supported: false }` instead of failing when the toolchain is missing
+   * or the language has no linter, so the editor can degrade gracefully.
+   */
+  async function lint({ language, code }) {
+    if (typeof language !== 'string' || !LANGUAGES[language]) {
+      throw badRequest(`Unsupported language "${language}"`);
+    }
+    if (typeof code !== 'string') throw badRequest('"code" must be a string');
+    if (code.length > maxCodeLength) throw badRequest(`"code" exceeds the maximum size of ${maxCodeLength} bytes`);
+
+    const spec = LANGUAGES[language];
+    const started = Date.now();
+    if (!spec.lint || !isAvailable(language) || code.trim().length === 0) {
+      return { language, supported: Boolean(spec.lint) && isAvailable(language), diagnostics: [], durationMs: 0 };
+    }
+
+    const { ctx, env, workDir } = await prepare(spec, code);
+    try {
+      const [cmd, args] = spec.lint.command(ctx);
+      const result = await exec(cmd, args, { cwd: workDir, timeoutMs: Math.max(timeoutMs, 15000), maxOutput, env });
+      const cleaned = { ...result, stdout: stripPaths(result.stdout, workDir), stderr: stripPaths(result.stderr, workDir) };
+      let diagnostics = spec.lint.parse(cleaned);
+      if (diagnostics.length === 0 && result.exitCode !== 0 && !result.timedOut) {
+        // The tool failed but we could not parse its output – surface it rather than hide it.
+        diagnostics = [{ line: 1, column: 1, severity: 'error', message: (cleaned.stderr || cleaned.stdout).trim().split('\n')[0] || 'Syntax check failed', source: spec.id }];
+      }
+      return { language, supported: true, diagnostics, timedOut: result.timedOut, durationMs: Date.now() - started };
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+  }
+
+  return { run, lint, listLanguages, isAvailable, languages: LANGUAGES };
 }

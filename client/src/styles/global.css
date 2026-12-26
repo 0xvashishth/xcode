@@ -2,26 +2,26 @@
    xcode design system
    ───────────────────────────────────────────────────────────── */
 :root {
-  --bg: #0b0714;
-  --bg-2: #110b1f;
-  --surface: rgba(255, 255, 255, 0.04);
+  --bg: #0c0e14;
+  --bg-2: #12151d;
+  --surface: rgba(255, 255, 255, 0.035);
   --surface-2: rgba(255, 255, 255, 0.07);
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.18);
-  --text: #f3f0ff;
-  --muted: #a89fc4;
-  --muted-2: #6f6690;
-  --accent: #ff3cf0;
-  --accent-2: #7c3aed;
-  --cyan: #22d3ee;
-  --green: #22c55e;
-  --amber: #f59e0b;
-  --red: #f43f5e;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #e7e9ef;
+  --muted: #8e94a6;
+  --muted-2: #5d6375;
+  --accent: #7c6cff;
+  --accent-hover: #9287ff;
+  --accent-2: #5a8dee;
+  --green: #3ecf8e;
+  --amber: #f5a524;
+  --red: #f25f5c;
   --gradient: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
-  --gradient-text: linear-gradient(90deg, #ff3cf0 0%, #b26bff 50%, #22d3ee 100%);
-  --radius: 16px;
+  --gradient-text: linear-gradient(90deg, #b3a9ff 0%, #7c6cff 100%);
+  --radius: 14px;
   --radius-sm: 10px;
-  --shadow: 0 20px 60px -20px rgba(124, 58, 237, 0.45);
+  --shadow: 0 20px 50px -24px rgba(124, 108, 255, 0.45);
   --font: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --nav-h: 68px;
@@ -54,10 +54,7 @@ body::before {
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(1200px 600px at 10% -10%, rgba(124, 58, 237, 0.18), transparent 60%),
-    radial-gradient(900px 500px at 90% 10%, rgba(255, 60, 240, 0.12), transparent 60%),
-    radial-gradient(800px 500px at 50% 110%, rgba(34, 211, 238, 0.1), transparent 60%);
+  background: radial-gradient(1000px 520px at 50% -15%, rgba(124, 108, 255, 0.14), transparent 65%);
 }
 
 #root {
@@ -95,7 +92,7 @@ p {
 }
 
 ::selection {
-  background: rgba(255, 60, 240, 0.35);
+  background: rgba(124, 108, 255, 0.35);
 }
 
 /* ── layout ───────────────────────────────────────────────── */
@@ -149,8 +146,6 @@ p {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  background-size: 200% auto;
-  animation: shine 6s linear infinite;
 }
 
 /* ── buttons ──────────────────────────────────────────────── */
@@ -196,16 +191,16 @@ p {
 
 .btn-primary {
   border: none;
-  background: var(--gradient);
+  background: var(--accent);
   color: #fff;
-  box-shadow: 0 10px 30px -10px rgba(255, 60, 240, 0.6);
+  box-shadow: 0 8px 24px -10px rgba(124, 108, 255, 0.7);
 }
 
 .btn-primary::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.22) 50%, transparent 70%);
   transform: translateX(-100%);
   transition: transform 0.6s ease;
 }
@@ -215,7 +210,8 @@ p {
 }
 
 .btn-primary:hover {
-  box-shadow: 0 16px 40px -12px rgba(255, 60, 240, 0.8);
+  background: var(--accent-hover);
+  box-shadow: 0 12px 30px -12px rgba(124, 108, 255, 0.8);
 }
 
 .btn-ghost {
@@ -251,8 +247,8 @@ p {
 }
 
 .glow-card:hover {
-  transform: translateY(-6px);
-  border-color: rgba(255, 60, 240, 0.45);
+  transform: translateY(-4px);
+  border-color: rgba(124, 108, 255, 0.4);
   box-shadow: var(--shadow);
 }
 
@@ -262,7 +258,7 @@ p {
   inset: -1px;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(135deg, rgba(255, 60, 240, 0.5), transparent 40%, transparent 60%, rgba(34, 211, 238, 0.5));
+  background: linear-gradient(135deg, rgba(124, 108, 255, 0.45), transparent 45%, transparent 55%, rgba(90, 141, 238, 0.35));
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -295,27 +291,27 @@ p {
 }
 
 .badge-accent {
-  color: #fff;
-  background: rgba(255, 60, 240, 0.18);
-  border-color: rgba(255, 60, 240, 0.4);
+  color: #d6d0ff;
+  background: rgba(124, 108, 255, 0.14);
+  border-color: rgba(124, 108, 255, 0.4);
 }
 
 .badge-green {
-  color: #bbf7d0;
-  background: rgba(34, 197, 94, 0.15);
-  border-color: rgba(34, 197, 94, 0.4);
+  color: #b7f0d4;
+  background: rgba(62, 207, 142, 0.14);
+  border-color: rgba(62, 207, 142, 0.4);
 }
 
 .badge-red {
-  color: #fecdd3;
-  background: rgba(244, 63, 94, 0.15);
-  border-color: rgba(244, 63, 94, 0.4);
+  color: #ffc9c8;
+  background: rgba(242, 95, 92, 0.14);
+  border-color: rgba(242, 95, 92, 0.4);
 }
 
 .badge-amber {
-  color: #fde68a;
-  background: rgba(245, 158, 11, 0.15);
-  border-color: rgba(245, 158, 11, 0.4);
+  color: #fde4b0;
+  background: rgba(245, 165, 36, 0.14);
+  border-color: rgba(245, 165, 36, 0.4);
 }
 
 /* ── forms ────────────────────────────────────────────────── */
@@ -358,26 +354,27 @@ p {
 .textarea:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(255, 60, 240, 0.2);
+  box-shadow: 0 0 0 3px rgba(124, 108, 255, 0.22);
 }
 
 .select {
   appearance: none;
   -webkit-appearance: none;
   padding-right: 2.2rem;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a89fc4' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e94a6' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.8rem center;
   cursor: pointer;
 }
 
-.select option {
-  background: #160f27;
+.select option,
+.select optgroup {
+  background: #12151d;
   color: var(--text);
 }
 
 .field-error {
-  color: #fda4af;
+  color: #ffa5a3;
   font-size: 0.8rem;
 }
 
@@ -462,12 +459,6 @@ p {
   }
 }
 
-@keyframes shine {
-  to {
-    background-position: 200% center;
-  }
-}
-
 @keyframes float {
   0%,
   100% {
@@ -512,10 +503,10 @@ p {
 
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.6);
+    box-shadow: 0 0 0 0 rgba(62, 207, 142, 0.55);
   }
   100% {
-    box-shadow: 0 0 0 12px rgba(34, 197, 94, 0);
+    box-shadow: 0 0 0 10px rgba(62, 207, 142, 0);
   }
 }
 

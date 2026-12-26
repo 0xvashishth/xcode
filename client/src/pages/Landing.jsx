@@ -5,7 +5,6 @@ import { LanguageMarquee } from '../components/landing/LanguageMarquee.jsx';
 import { Features } from '../components/landing/Features.jsx';
 import { Stats } from '../components/landing/Stats.jsx';
 import { QuizShowcase } from '../components/landing/QuizShowcase.jsx';
-import { About } from '../components/landing/About.jsx';
 import { CTA } from '../components/landing/CTA.jsx';
 
 export function Landing() {
@@ -34,7 +33,6 @@ export function Landing() {
       <Features />
       <Stats stats={stats} runtimes={runtimes} />
       <QuizShowcase quizzes={quizzes} loading={loadingQuizzes} />
-      <About />
       <CTA />
     </>
   );

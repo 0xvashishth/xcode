@@ -6,7 +6,7 @@ describe('statsService', () => {
   it('summarises table counts and executions per language', () => {
     const db = createDatabase(':memory:');
     const stats = createStatsService(db);
-    expect(stats.summary()).toMatchObject({ quizzes: 6, attempts: 0, executions: 0, snippets: 0, messages: 0, executionsByLanguage: [] });
+    expect(stats.summary()).toMatchObject({ quizzes: 6, attempts: 0, executions: 0, snippets: 0, executionsByLanguage: [] });
     expect(stats.summary().questions).toBeGreaterThan(80);
 
     stats.recordExecution({ language: 'python', phase: 'run', exitCode: 0, durationMs: 12, timedOut: false });

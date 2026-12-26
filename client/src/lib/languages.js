@@ -1,11 +1,15 @@
-/** Editor configuration for every language the playground supports. */
+/**
+ * Editor configuration for every language the playground supports.
+ * Runtime availability comes from the API (`/api/languages`); this file only
+ * holds UI concerns: Monaco language id, sample program and accent colour.
+ */
 export const LANGUAGES = [
   {
     id: 'c',
     label: 'C',
     short: 'C',
-    mode: 'c_cpp',
-    color: '#06b6d4',
+    monaco: 'c',
+    color: '#5fa8d3',
     sample: `#include <stdio.h>
 
 int main(void) {
@@ -24,8 +28,8 @@ int main(void) {
     id: 'cpp',
     label: 'C++',
     short: 'C++',
-    mode: 'c_cpp',
-    color: '#6366f1',
+    monaco: 'cpp',
+    color: '#7b8cde',
     sample: `#include <iostream>
 #include <vector>
 #include <numeric>
@@ -42,8 +46,8 @@ int main() {
     id: 'python',
     label: 'Python',
     short: 'PY',
-    mode: 'python',
-    color: '#3b82f6',
+    monaco: 'python',
+    color: '#5b9bd5',
     sample: `def fib(n):
     a, b = 0, 1
     for _ in range(n):
@@ -55,25 +59,48 @@ print("Fibonacci:", list(fib(10)))
   },
   {
     id: 'javascript',
-    label: 'Node.js',
+    label: 'JavaScript',
     short: 'JS',
-    mode: 'javascript',
-    color: '#22c55e',
+    monaco: 'javascript',
+    color: '#e3c14a',
     sample: `const greet = (name) => \`Hello, \${name}!\`;
 
 const users = ['Ada', 'Linus', 'Grace'];
 for (const user of users) {
   console.log(greet(user));
 }
-console.log('Running on', process.version);
+console.log('Running on Node', process.version);
+`,
+  },
+  {
+    id: 'typescript',
+    label: 'TypeScript',
+    short: 'TS',
+    monaco: 'typescript',
+    color: '#5a8dee',
+    sample: `interface Language {
+  name: string;
+  compiled: boolean;
+}
+
+const languages: Language[] = [
+  { name: 'TypeScript', compiled: false },
+  { name: 'Rust', compiled: true },
+];
+
+function describe(lang: Language): string {
+  return \`\${lang.name} is \${lang.compiled ? 'compiled' : 'interpreted'}\`;
+}
+
+languages.forEach((lang) => console.log(describe(lang)));
 `,
   },
   {
     id: 'php',
     label: 'PHP',
     short: 'PHP',
-    mode: 'php',
-    color: '#8b5cf6',
+    monaco: 'php',
+    color: '#8a7fd6',
     sample: `<?php
 $langs = ["C", "C++", "Python", "Node.js", "PHP"];
 foreach ($langs as $i => $lang) {
@@ -81,26 +108,132 @@ foreach ($langs as $i => $lang) {
 }
 `,
   },
+  {
+    id: 'java',
+    label: 'Java',
+    short: 'JV',
+    monaco: 'java',
+    color: '#e08a4a',
+    sample: `import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner in = new Scanner(System.in);
+        String name = in.hasNextLine() ? in.nextLine().trim() : "world";
+        System.out.println("Hello, " + (name.isEmpty() ? "world" : name) + " from Java!");
+    }
+}
+`,
+  },
+  {
+    id: 'go',
+    label: 'Go',
+    short: 'GO',
+    monaco: 'go',
+    color: '#4fb3d9',
+    sample: `package main
+
+import "fmt"
+
+func main() {
+    for i := 1; i <= 5; i++ {
+        fmt.Printf("%d squared is %d\\n", i, i*i)
+    }
+}
+`,
+  },
+  {
+    id: 'rust',
+    label: 'Rust',
+    short: 'RS',
+    monaco: 'rust',
+    color: '#d9895b',
+    sample: `fn main() {
+    let numbers = vec![1, 2, 3, 4, 5];
+    let squares: Vec<i32> = numbers.iter().map(|n| n * n).collect();
+    println!("Squares: {:?}", squares);
+}
+`,
+  },
+  {
+    id: 'ruby',
+    label: 'Ruby',
+    short: 'RB',
+    monaco: 'ruby',
+    color: '#d95f5f',
+    sample: `def greet(name)
+  "Hello, #{name}!"
+end
+
+%w[Ada Linus Grace].each { |n| puts greet(n) }
+`,
+  },
+  {
+    id: 'bash',
+    label: 'Bash',
+    short: 'SH',
+    monaco: 'shell',
+    color: '#6fbf73',
+    sample: `#!/usr/bin/env bash
+set -euo pipefail
+
+for i in 1 2 3; do
+  echo "Iteration $i"
+done
+echo "Done on $(uname -s)"
+`,
+  },
+  {
+    id: 'perl',
+    label: 'Perl',
+    short: 'PL',
+    monaco: 'perl',
+    color: '#6c8ebf',
+    sample: `use strict;
+use warnings;
+
+my @names = ("Ada", "Linus", "Grace");
+print "Hello, $_!\\n" for @names;
+`,
+  },
+  {
+    id: 'lua',
+    label: 'Lua',
+    short: 'LUA',
+    monaco: 'lua',
+    color: '#5d7bd3',
+    sample: `local function factorial(n)
+  if n <= 1 then return 1 end
+  return n * factorial(n - 1)
+end
+
+for i = 1, 5 do
+  print(i .. "! = " .. factorial(i))
+end
+`,
+  },
+  {
+    id: 'r',
+    label: 'R',
+    short: 'R',
+    monaco: 'r',
+    color: '#4c8dd9',
+    sample: `values <- c(4, 8, 15, 16, 23, 42)
+cat("Mean:", mean(values), "\\n")
+cat("Standard deviation:", round(sd(values), 2), "\\n")
+`,
+  },
 ];
 
 export const DEFAULT_LANGUAGE = 'python';
 
-export const EDITOR_THEMES = [
-  { id: 'one_dark', label: 'One Dark' },
-  { id: 'dracula', label: 'Dracula' },
-  { id: 'monokai', label: 'Monokai' },
-  { id: 'nord_dark', label: 'Nord Dark' },
-  { id: 'tomorrow_night', label: 'Tomorrow Night' },
-  { id: 'solarized_dark', label: 'Solarized Dark' },
-  { id: 'solarized_light', label: 'Solarized Light' },
-  { id: 'xcode', label: 'Xcode' },
-  { id: 'github', label: 'GitHub' },
-  { id: 'eclipse', label: 'Eclipse' },
-  { id: 'kr_theme', label: 'KR Theme' },
-];
-
-export const FONT_SIZES = [12, 14, 16, 18, 20, 24];
+export const FONT_SIZES = [12, 13, 14, 15, 16, 18, 20, 22, 24];
 
 export function getLanguage(id) {
   return LANGUAGES.find((language) => language.id === id) ?? LANGUAGES.find((l) => l.id === DEFAULT_LANGUAGE);
+}
+
+/** Languages whose diagnostics come from Monaco itself rather than the server. */
+export function hasNativeDiagnostics(id) {
+  return id === 'javascript' || id === 'typescript';
 }

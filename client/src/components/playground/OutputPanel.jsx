@@ -13,7 +13,7 @@ export function OutputPanel({ result, error, running }) {
   return (
     <div className="output-panel" data-testid="output-panel">
       <div className="output-head">
-        <span className="output-title">Output</span>
+        <span className="output-title">{running ? 'Executing on the server' : result ? `Finished · ${result.phase}` : 'Ready'}</span>
         {running && (
           <span className="badge">
             <span className="spinner spinner-sm" /> Running…

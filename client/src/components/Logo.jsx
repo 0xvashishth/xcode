@@ -4,8 +4,8 @@ export function Logo({ size = 34, wordmark = true }) {
       <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
         <defs>
           <linearGradient id="logo-grad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#ff3cf0" />
-            <stop offset="1" stopColor="#7c3aed" />
+            <stop offset="0" stopColor="#9a8dff" />
+            <stop offset="1" stopColor="#5a8dee" />
           </linearGradient>
         </defs>
         <rect width="64" height="64" rx="16" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.12)" />

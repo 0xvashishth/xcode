@@ -14,36 +14,30 @@
 .orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(70px);
-  opacity: 0.55;
-  animation: blob 18s ease-in-out infinite;
+  filter: blur(90px);
+  opacity: 0.22;
+  animation: blob 22s ease-in-out infinite;
 }
 
 .orb-1 {
-  width: 460px;
-  height: 460px;
-  left: -120px;
-  top: -80px;
-  background: #7c3aed;
+  width: 520px;
+  height: 520px;
+  left: -160px;
+  top: -120px;
+  background: #7c6cff;
 }
 
 .orb-2 {
-  width: 380px;
-  height: 380px;
-  right: -80px;
-  top: 10%;
-  background: #ff3cf0;
-  animation-delay: -6s;
+  width: 420px;
+  height: 420px;
+  right: -120px;
+  top: 5%;
+  background: #5a8dee;
+  animation-delay: -8s;
 }
 
 .orb-3 {
-  width: 300px;
-  height: 300px;
-  left: 40%;
-  bottom: -120px;
-  background: #22d3ee;
-  opacity: 0.35;
-  animation-delay: -12s;
+  display: none;
 }
 
 .hero-grid {
@@ -51,8 +45,8 @@
   inset: 0;
   z-index: 0;
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
   background-size: 56px 56px;
   mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.7), transparent 70%);
   -webkit-mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.7), transparent 70%);
@@ -132,9 +126,9 @@
 .code-window {
   border-radius: 18px;
   border: 1px solid var(--border-strong);
-  background: rgba(12, 8, 22, 0.85);
+  background: rgba(13, 15, 21, 0.9);
   box-shadow:
-    0 40px 80px -30px rgba(124, 58, 237, 0.6),
+    0 40px 80px -40px rgba(0, 0, 0, 0.8),
     0 0 0 1px rgba(255, 255, 255, 0.03) inset;
   overflow: hidden;
   backdrop-filter: blur(14px);
@@ -196,7 +190,7 @@
 }
 
 .code-window-body code {
-  color: #e9e3ff;
+  color: #dfe3ec;
 }
 
 .caret {
@@ -224,12 +218,12 @@
 }
 
 .prompt {
-  color: var(--cyan);
+  color: var(--accent);
   font-weight: 600;
 }
 
 .code-window-output {
-  color: #c9f7d8;
+  color: #bfe9d2;
   min-height: 1.4em;
 }
 

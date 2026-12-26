@@ -18,5 +18,13 @@ export function executeRouter({ runner, stats }) {
     }),
   );
 
+  router.post(
+    '/lint',
+    asyncHandler(async (req, res) => {
+      const { language, code } = req.body ?? {};
+      res.json(await runner.lint({ language, code }));
+    }),
+  );
+
   return router;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { api } from '../lib/api.js';
+import { sendContact, validateContact } from '../lib/formspree.js';
 import { XIcon, CheckIcon } from './Icons.jsx';
 import './ContactModal.css';
 
@@ -42,10 +42,15 @@ export function ContactModal({ open, onClose }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    const clientErrors = validateContact(form);
+    if (Object.keys(clientErrors).length > 0) {
+      setErrors(clientErrors);
+      return;
+    }
     setStatus('sending');
     setServerError('');
     try {
-      await api.contact(form);
+      await sendContact(form);
       setStatus('sent');
     } catch (error) {
       setStatus('error');
@@ -99,7 +104,10 @@ export function ContactModal({ open, onClose }) {
             ) : (
               <form onSubmit={submit} noValidate>
                 <h3 id="contact-title">Get in touch</h3>
-                <p className="muted modal-sub">Questions, feedback or feature ideas — we&apos;d love to hear from you.</p>
+                <p className="muted modal-sub">
+                  Questions, feedback or feature ideas — we&apos;d love to hear from you. Messages are delivered via
+                  Formspree.
+                </p>
 
                 <div className="field">
                   <label htmlFor="contact-name">Name</label>

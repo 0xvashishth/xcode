@@ -85,11 +85,12 @@ describe('createRunner (unit, fake exec)', () => {
   const okExec = async () => ({ stdout: 'ok', stderr: '', exitCode: 0, timedOut: false, truncated: false, durationMs: 1 });
 
   it('lists languages with availability', () => {
-    const runner = createRunner({ tmpDir, locate: (bin) => (bin === 'php' ? null : `/usr/bin/${bin}`) });
+    const runner = createRunner({ tmpDir, locate: (bin) => (bin === 'php' || bin === 'java' ? null : `/usr/bin/${bin}`) });
     const list = runner.listLanguages();
     expect(list.map((l) => l.id)).toEqual(Object.keys(LANGUAGES));
     expect(list.find((l) => l.id === 'php').available).toBe(false);
-    expect(list.find((l) => l.id === 'c')).toMatchObject({ compiled: true, available: true });
+    expect(list.find((l) => l.id === 'java').available).toBe(false); // needs javac AND java
+    expect(list.find((l) => l.id === 'c')).toMatchObject({ compiled: true, available: true, lint: true, filename: 'main.c' });
     expect(list.find((l) => l.id === 'python').compiled).toBe(false);
     expect(runner.isAvailable('php')).toBe(false);
     expect(runner.isAvailable('c')).toBe(true);
@@ -97,7 +98,7 @@ describe('createRunner (unit, fake exec)', () => {
 
   it('validates input', async () => {
     const runner = createRunner({ tmpDir, locate: () => null, maxCodeLength: 10 });
-    await expect(runner.run({ language: 'rust', code: 'x' })).rejects.toMatchObject({ status: 400 });
+    await expect(runner.run({ language: 'brainfuck', code: 'x' })).rejects.toMatchObject({ status: 400 });
     await expect(runner.run({ language: 42, code: 'x' })).rejects.toMatchObject({ status: 400 });
     await expect(runner.run({ language: 'c', code: '' })).rejects.toMatchObject({ status: 400 });
     await expect(runner.run({ language: 'c', code: '   ' })).rejects.toMatchObject({ status: 400 });
@@ -131,6 +132,18 @@ describe('createRunner (unit, fake exec)', () => {
     expect(exec.mock.calls[1][0]).toMatch(/program$/);
   });
 
+  it('uses language-specific filenames and environment', async () => {
+    const exec = vi.fn(okExec);
+    const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec });
+    await runner.run({ language: 'java', code: 'class Main {}' });
+    expect(exec.mock.calls[0][1].at(-1)).toMatch(/Main\.java$/);
+    expect(exec.mock.calls[1][1]).toContain('Main');
+    await runner.run({ language: 'go', code: 'package main' });
+    const goCall = exec.mock.calls[2];
+    expect(goCall[0]).toBe('go');
+    expect(goCall[2].env.GOCACHE).toContain(tmpDir);
+  });
+
   it('returns compile errors with paths stripped', async () => {
     const exec = vi.fn(async (cmd, args, { cwd }) => ({
       stdout: '',
@@ -159,6 +172,51 @@ describe('createRunner (unit, fake exec)', () => {
     const runner = createRunner();
     expect(runner.languages).toBe(LANGUAGES);
     expect(typeof runner.isAvailable('javascript')).toBe('boolean');
+  });
+
+  describe('lint', () => {
+    it('validates input', async () => {
+      const runner = createRunner({ tmpDir, locate: () => '/bin/x', maxCodeLength: 5 });
+      await expect(runner.lint({ language: 'nope', code: '' })).rejects.toMatchObject({ status: 400 });
+      await expect(runner.lint({ language: 'c', code: 1 })).rejects.toMatchObject({ status: 400 });
+      await expect(runner.lint({ language: 'c', code: 'x'.repeat(6) })).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('reports unsupported when the toolchain is missing and skips empty code', async () => {
+      const exec = vi.fn(okExec);
+      const offline = createRunner({ tmpDir, locate: () => null, exec });
+      expect(await offline.lint({ language: 'c', code: 'int main(){}' })).toEqual({ language: 'c', supported: false, diagnostics: [], durationMs: 0 });
+      const online = createRunner({ tmpDir, locate: () => '/bin/x', exec });
+      expect(await online.lint({ language: 'c', code: '   ' })).toMatchObject({ supported: true, diagnostics: [] });
+      expect(exec).not.toHaveBeenCalled();
+    });
+
+    it('parses diagnostics and strips paths', async () => {
+      const exec = vi.fn(async (cmd, args, { cwd }) => ({
+        stdout: '',
+        stderr: `${cwd}/main.c:2:3: error: boom`,
+        exitCode: 1,
+        timedOut: false,
+        truncated: false,
+        durationMs: 1,
+      }));
+      const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec });
+      const result = await runner.lint({ language: 'c', code: 'int main( {' });
+      expect(result.supported).toBe(true);
+      expect(result.diagnostics).toEqual([{ line: 2, column: 3, severity: 'error', message: 'boom', source: 'gcc' }]);
+      expect(exec.mock.calls[0][1]).toContain('-fsyntax-only');
+      expect(fs.existsSync(exec.mock.calls[0][2].cwd)).toBe(false);
+    });
+
+    it('surfaces unparseable tool failures as a single diagnostic', async () => {
+      const exec = vi.fn(async () => ({ stdout: '', stderr: 'weird crash\nmore', exitCode: 2, timedOut: false, truncated: false, durationMs: 1 }));
+      const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec });
+      const result = await runner.lint({ language: 'python', code: 'x' });
+      expect(result.diagnostics).toEqual([{ line: 1, column: 1, severity: 'error', message: 'weird crash', source: 'python' }]);
+      const empty = vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 2, timedOut: false, truncated: false, durationMs: 1 }));
+      const r2 = await createRunner({ tmpDir, locate: () => '/bin/x', exec: empty }).lint({ language: 'python', code: 'x' });
+      expect(r2.diagnostics[0].message).toBe('Syntax check failed');
+    });
   });
 });
 
@@ -201,5 +259,32 @@ describe('createRunner (integration with real toolchains)', () => {
   it.runIf(hasCpp)('compiles and runs C++', async () => {
     const result = await runner.run({ language: 'cpp', code: '#include <iostream>\nint main(){std::cout<<"cpp ok";}' });
     expect(result).toMatchObject({ ok: true, stdout: 'cpp ok' });
+  });
+
+  it.runIf(runner.isAvailable('typescript'))('runs TypeScript through node type stripping', async () => {
+    const result = await runner.run({ language: 'typescript', code: 'const n: number = 6 * 7; console.log(`ts ${n}`);' });
+    expect(result).toMatchObject({ ok: true, stdout: 'ts 42\n' });
+  });
+
+  it.runIf(runner.isAvailable('bash'))('runs Bash and Perl', async () => {
+    expect((await runner.run({ language: 'bash', code: 'echo "bash $((6*7))"' })).stdout).toBe('bash 42\n');
+    if (runner.isAvailable('perl')) {
+      expect((await runner.run({ language: 'perl', code: 'print "perl ok\\n";' })).stdout).toBe('perl ok\n');
+    }
+  });
+
+  it.runIf(hasC && hasPy && hasJs)('lints with the real toolchains', async () => {
+    const c = await runner.lint({ language: 'c', code: 'int main() { int x = 1 return 0; }' });
+    expect(c.supported).toBe(true);
+    expect(c.diagnostics.some((d) => d.severity === 'error' && d.line === 1)).toBe(true);
+    expect(JSON.stringify(c.diagnostics)).not.toContain(tmpDir);
+
+    const py = await runner.lint({ language: 'python', code: 'def f(:\n  pass' });
+    expect(py.diagnostics).toEqual([{ line: 1, column: 7, severity: 'error', message: 'invalid syntax', source: 'python' }]);
+    expect((await runner.lint({ language: 'python', code: 'print(1)' })).diagnostics).toEqual([]);
+
+    const js = await runner.lint({ language: 'javascript', code: 'let x = ;' });
+    expect(js.diagnostics[0]).toMatchObject({ line: 1, column: 9, severity: 'error' });
+    expect((await runner.lint({ language: 'javascript', code: 'console.log(1)' })).diagnostics).toEqual([]);
   });
 });

@@ -9,7 +9,7 @@ const LINKS = [
   { to: '/', label: 'Home', end: true },
   { to: '/playground', label: 'Playground' },
   { to: '/quizzes', label: 'Quizzes' },
-  { to: '/#about', label: 'About', hash: true },
+  { to: '/#features', label: 'Features', hash: true },
 ];
 
 export function Navbar({ onContact }) {
