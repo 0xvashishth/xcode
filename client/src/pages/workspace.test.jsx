@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, screen, waitFor, within, act } from '@testing-library/react';
+import { Routes, Route } from 'react-router-dom';
 import { renderWithProviders, mockFetch, SAMPLE_USER, SAMPLE_WORKSPACE, SAMPLE_FILES, SAMPLE_LANGUAGES } from '../test/utils.jsx';
 import { Workspace } from './Workspace.jsx';
 import { __test as monacoReact } from '@monaco-editor/react';
+import { __providers } from 'y-websocket';
+import { __bindings } from 'y-monaco';
 
 /** In-memory fake of the workspace API so interactions round-trip realistically. */
 function fakeWorkspaceApi(overrides = {}) {
@@ -101,12 +104,15 @@ function fakeWorkspaceApi(overrides = {}) {
 }
 
 const render = () => renderWithProviders(<Workspace />, { route: '/workspaces/7', path: '/workspaces/:id', user: SAMPLE_USER });
+const fetchMock = () => globalThis.fetch;
 const editor = () => screen.getByTestId('monaco-editor');
 const runButton = () => screen.getByRole('button', { name: /^Run/ });
 
 describe('Workspace IDE', () => {
   beforeEach(() => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
+    __providers.length = 0;
+    __bindings.length = 0;
   });
 
   it('loads the workspace, opens the entry file and shows the tree', async () => {
@@ -378,5 +384,166 @@ describe('Workspace IDE', () => {
       window.dispatchEvent(event);
     });
     expect(event.defaultPrevented).toBe(true);
+  });
+});
+
+describe('Workspace IDE – real-time collaboration', () => {
+  beforeEach(() => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    __providers.length = 0;
+    __bindings.length = 0;
+  });
+
+  const provider = () => __providers.at(-1);
+
+  it('opens a live session for the active file, binds Monaco and auto-saves', async () => {
+    const { state } = fakeWorkspaceApi();
+    render();
+    await waitFor(() => expect(editor().value).toBe(SAMPLE_FILES['main.py']));
+    await waitFor(() => expect(__providers).toHaveLength(1));
+    expect(provider().room).toBe('7/main.py');
+    expect(provider().options.params).toEqual({ workspace: '7', path: 'main.py' });
+    expect(provider().awareness.getLocalState().user).toMatchObject({ name: 'grace', role: 'owner' });
+    expect(screen.getByTestId('presence')).toHaveTextContent('Connecting…');
+
+    act(() => provider().__connect({ text: SAMPLE_FILES['main.py'] }));
+    expect(screen.getByTestId('presence')).toHaveTextContent('Live');
+    expect(screen.getByTestId('status-collab')).toHaveTextContent('Live · 1 editing');
+    await waitFor(() => expect(__bindings).toHaveLength(1));
+    expect(__bindings[0].model).toBe(monacoReact.lastEditor.getModel());
+
+    act(() => provider().__peerJoin(42, { id: 2, name: 'bob', color: '#123', role: 'editor' }));
+    expect(screen.getByTitle('bob · editor')).toBeInTheDocument();
+    expect(screen.getByTestId('status-collab')).toHaveTextContent('Live · 2 editing');
+
+    // edits while live are not "unsaved": the server persists the shared document
+    fireEvent.change(editor(), { target: { value: 'print("live edit")' } });
+    expect(screen.getByRole('button', { name: /Save all/ })).toBeDisabled();
+    expect(screen.getByLabelText('Save file')).toBeDisabled();
+    expect(screen.queryByRole('tab', { name: /main\.py/ }).querySelector('.tree-dirty')).toBeNull();
+
+    // runs send the live buffer as an override so the DB's debounce does not matter
+    fireEvent.click(runButton());
+    await waitFor(() => expect(state.calls.find((c) => c[0] === 'run')).toBeTruthy());
+    const runCall = JSON.parse(fetchMock().mock.calls.find((c) => c[0] === '/api/workspaces/7/run')[1].body);
+    expect(runCall.overrides['main.py']).toBe('print("live edit")');
+    expect(state.calls.filter((c) => c[0] === 'save')).toHaveLength(0);
+
+    // switching files tears down the session and opens a new one
+    fireEvent.click(within(screen.getByLabelText('Files')).getByText('helpers.py'));
+    await waitFor(() => expect(__providers).toHaveLength(2));
+    expect(__providers[0].destroyed).toBe(true);
+    expect(provider().room).toBe('7/utils%2Fhelpers.py');
+  });
+
+  it('toasts read-only notices and handles fatal session events', async () => {
+    fakeWorkspaceApi();
+    render();
+    await waitFor(() => expect(__providers).toHaveLength(1));
+    act(() => provider().__connect({ text: 'x' }));
+    const enc = (await import('lib0/encoding'));
+    const dec = (await import('lib0/decoding'));
+    const e = enc.createEncoder();
+    enc.writeVarString(e, JSON.stringify({ type: 'readonly', message: 'You have view-only access to this file; your change was not applied.' }));
+    act(() => provider().messageHandlers[9](null, dec.createDecoder(enc.toUint8Array(e))));
+    expect(await screen.findByText(/view-only access to this file/)).toBeInTheDocument();
+
+    // file deleted elsewhere: tab closes, tree refreshes
+    act(() => provider().__close(4404));
+    expect(await screen.findByText('This file was deleted.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('tab', { name: /main\.py/ })).toBeNull());
+    expect(screen.getByTestId('presence')).toHaveTextContent('Solo');
+  });
+
+  it('navigates away when access is revoked and signs out on expired sessions', async () => {
+    fakeWorkspaceApi();
+    const { unmount } = renderWithProviders(
+      <Routes>
+        <Route path="/workspaces/:id" element={<Workspace />} />
+        <Route path="/workspaces" element={<div>workspace list</div>} />
+      </Routes>,
+      { route: '/workspaces/7', user: SAMPLE_USER },
+    );
+    await waitFor(() => expect(__providers).toHaveLength(1));
+    act(() => provider().__close(4403));
+    expect(await screen.findByText('workspace list')).toBeInTheDocument();
+    unmount();
+
+    fakeWorkspaceApi();
+    renderWithProviders(
+      <Routes>
+        <Route path="/workspaces/:id" element={<Workspace />} />
+      </Routes>,
+      { route: '/workspaces/7', user: SAMPLE_USER },
+    );
+    await waitFor(() => expect(__providers).toHaveLength(2));
+    act(() => provider().__close(4401));
+    expect(await screen.findByText('Your session has expired. Please sign in again.')).toBeInTheDocument();
+  });
+
+  it('renders view-only mode for viewers', async () => {
+    fakeWorkspaceApi({ '/workspaces/7': () => ({ ...SAMPLE_WORKSPACE, role: 'viewer', shared: true, owner: { id: 9, username: 'alice' } }) });
+    render();
+    await waitFor(() => expect(editor().value).toBe(SAMPLE_FILES['main.py']));
+    expect(editor()).toHaveAttribute('data-readonly', 'true');
+    expect(screen.getByText('viewer')).toBeInTheDocument();
+    expect(screen.getByText('view only')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Save file')).toBeNull();
+    expect(screen.queryByLabelText('New file')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set as entry' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Leave/ })).toBeInTheDocument();
+    fireEvent.change(editor(), { target: { value: 'HACK' } });
+    expect(editor().value).toBe(SAMPLE_FILES['main.py']); // state never changes for viewers
+    fireEvent.click(within(screen.getByLabelText('Files')).getByText('notes.txt'));
+    await waitFor(() => expect(editor()).toHaveAttribute('data-path', 'ws/7/notes.txt'));
+    fireEvent.click(screen.getByLabelText('Close notes.txt'));
+    fireEvent.click(screen.getByLabelText('Close main.py'));
+    expect(screen.getByText(/You have view-only access/)).toBeInTheDocument();
+    // viewers can still run
+    fireEvent.click(runButton());
+    expect(await screen.findByText(/ran main.py/)).toBeInTheDocument();
+  });
+
+  it('lets members leave and owners open the share dialog', async () => {
+    fakeWorkspaceApi({
+      '/workspaces/7': () => ({ ...SAMPLE_WORKSPACE, role: 'editor', shared: true, owner: { id: 9, username: 'alice' } }),
+      'POST /workspaces/7/leave': { left: 7 },
+    });
+    const { unmount } = renderWithProviders(
+      <Routes>
+        <Route path="/workspaces/:id" element={<Workspace />} />
+        <Route path="/workspaces" element={<div>workspace list</div>} />
+      </Routes>,
+      { route: '/workspaces/7', user: SAMPLE_USER },
+    );
+    await waitFor(() => expect(editor().value).toBe(SAMPLE_FILES['main.py']));
+    expect(screen.getByText('editor')).toBeInTheDocument();
+    expect(screen.getByLabelText('Save file')).toBeInTheDocument(); // editors can save
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: /Leave/ }));
+    expect(screen.queryByText('workspace list')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Leave/ }));
+    expect(await screen.findByText('workspace list')).toBeInTheDocument();
+    unmount();
+
+    fakeWorkspaceApi({ '/workspaces/7/shares': { owner: { id: 1, username: 'grace' }, members: [], links: [] } });
+    render();
+    await waitFor(() => expect(editor().value).toBe(SAMPLE_FILES['main.py']));
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    expect(await screen.findByRole('dialog', { name: /Share/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Close'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('reports a failed leave', async () => {
+    fakeWorkspaceApi({
+      '/workspaces/7': () => ({ ...SAMPLE_WORKSPACE, role: 'viewer', shared: true, owner: { id: 9, username: 'alice' } }),
+      'POST /workspaces/7/leave': { __status: 500, error: 'cannot leave now' },
+    });
+    render();
+    await waitFor(() => expect(editor().value).toBe(SAMPLE_FILES['main.py']));
+    fireEvent.click(screen.getByRole('button', { name: /Leave/ }));
+    expect(await screen.findByText('cannot leave now')).toBeInTheDocument();
   });
 });

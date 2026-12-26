@@ -49,12 +49,13 @@ export function createFakeMonaco() {
   return monaco;
 }
 
-export function createFakeEditor() {
+export function createFakeEditor({ uri = 'inmemory://model/1' } = {}) {
   const actions = new Map();
   const cursorListeners = [];
+  const modelListeners = [];
   const lines = ['def add(a, b):', '    return a + b', ''];
   const model = {
-    uri: 'inmemory://model/1',
+    uri: { path: uri, toString: () => uri },
     getLanguageId: () => 'python',
     getLineCount: () => lines.length,
     getValue: () => lines.join('\n'),
@@ -81,8 +82,16 @@ export function createFakeEditor() {
     revealLineInCenter: vi.fn(),
     setPosition: vi.fn(),
     focus: vi.fn(),
+    onDidChangeModel: vi.fn((cb) => {
+      modelListeners.push(cb);
+      return { dispose: () => modelListeners.splice(modelListeners.indexOf(cb), 1) };
+    }),
     __actions: actions,
     __moveCursor: (line, column) => cursorListeners.forEach((cb) => cb({ position: { lineNumber: line, column } })),
+    __setModelUri: (next) => {
+      model.uri = { path: next, toString: () => next };
+      modelListeners.forEach((cb) => cb());
+    },
   };
   return editor;
 }

@@ -129,3 +129,61 @@ describe('workspaces API', () => {
     expect(res.body.details.violations[0].specifier).toBe('..x');
   });
 });
+
+describe('sharing API', () => {
+  let app;
+  let alice;
+  let bob;
+  let ws;
+
+  beforeEach(async () => {
+    ({ app } = testApp());
+    alice = await signupAgent(app);
+    bob = await signupAgent(app, { username: 'bob', email: 'bob@example.com' });
+    ws = (await alice.agent.post('/api/workspaces').send({ name: 'Team', template: 'python' })).body;
+  });
+
+  it('manages members', async () => {
+    const share = await alice.agent.post(`/api/workspaces/${ws.id}/shares`).send({ user: 'bob', role: 'viewer' });
+    expect(share.status).toBe(201);
+    expect(share.body).toMatchObject({ username: 'bob', role: 'viewer' });
+    expect((await bob.agent.get('/api/workspaces')).body.workspaces[0]).toMatchObject({ id: ws.id, role: 'viewer', shared: true });
+    expect((await bob.agent.get(`/api/workspaces/${ws.id}`)).body.role).toBe('viewer');
+    // viewers cannot write, but can read and run
+    expect((await bob.agent.put(`/api/workspaces/${ws.id}/files`).send({ path: 'x.py', content: '' })).status).toBe(403);
+    expect((await bob.agent.post(`/api/workspaces/${ws.id}/run`).send({})).status).toBe(200);
+    expect((await bob.agent.get(`/api/workspaces/${ws.id}/shares`)).status).toBe(403);
+    expect((await bob.agent.post(`/api/workspaces/${ws.id}/shares`).send({ user: 'alice', role: 'editor' })).status).toBe(403);
+
+    await alice.agent.post(`/api/workspaces/${ws.id}/shares`).send({ user: 'bob@example.com', role: 'editor' });
+    expect((await bob.agent.put(`/api/workspaces/${ws.id}/files`).send({ path: 'x.py', content: 'print(1)' })).status).toBe(200);
+    expect((await bob.agent.patch(`/api/workspaces/${ws.id}`).send({ name: 'pwned' })).status).toBe(403);
+    expect((await bob.agent.delete(`/api/workspaces/${ws.id}`)).status).toBe(403);
+
+    const list = await alice.agent.get(`/api/workspaces/${ws.id}/shares`);
+    expect(list.body.members).toHaveLength(1);
+    expect(list.body.owner.username).toBe('ada');
+    expect((await alice.agent.post(`/api/workspaces/${ws.id}/shares`).send({ user: 'ghost', role: 'viewer' })).status).toBe(404);
+    expect((await alice.agent.post(`/api/workspaces/${ws.id}/shares`).send({ user: 'bob', role: 'god' })).status).toBe(400);
+
+    expect((await bob.agent.post(`/api/workspaces/${ws.id}/leave`)).body).toEqual({ left: ws.id });
+    expect((await bob.agent.get(`/api/workspaces/${ws.id}`)).status).toBe(404);
+    await alice.agent.post(`/api/workspaces/${ws.id}/shares`).send({ user: 'bob', role: 'viewer' });
+    expect((await alice.agent.delete(`/api/workspaces/${ws.id}/shares/${bob.user.id}`)).body).toEqual({ removed: bob.user.id });
+    expect((await alice.agent.delete(`/api/workspaces/${ws.id}/shares/${bob.user.id}`)).status).toBe(404);
+    expect((await alice.agent.post(`/api/workspaces/${ws.id}/leave`)).status).toBe(400);
+  });
+
+  it('manages share links', async () => {
+    const link = await alice.agent.post(`/api/workspaces/${ws.id}/share-links`).send({ role: 'editor' });
+    expect(link.status).toBe(201);
+    const { token } = link.body;
+    expect((await request(app).get(`/api/workspaces/join/${token}`)).status).toBe(401);
+    expect((await bob.agent.get(`/api/workspaces/join/${token}`)).body).toMatchObject({ workspaceName: 'Team', role: 'editor', owner: 'ada' });
+    expect((await bob.agent.post(`/api/workspaces/join/${token}`)).body).toEqual({ workspaceId: ws.id, role: 'editor' });
+    expect((await bob.agent.get(`/api/workspaces/${ws.id}`)).body.role).toBe('editor');
+    expect((await alice.agent.delete(`/api/workspaces/${ws.id}/share-links/${token}`)).body).toEqual({ revoked: token });
+    expect((await bob.agent.post(`/api/workspaces/join/${token}`)).status).toBe(404);
+    expect((await bob.agent.get('/api/workspaces/join/nope')).status).toBe(404);
+  });
+});

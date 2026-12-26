@@ -81,6 +81,30 @@ export const SCHEMA = `
     UNIQUE (workspace_id, path)
   );
 
+  CREATE TABLE IF NOT EXISTS workspace_shares (
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role         TEXT    NOT NULL CHECK (role IN ('viewer', 'editor')),
+    created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (workspace_id, user_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_shares_user ON workspace_shares(user_id);
+
+  CREATE TABLE IF NOT EXISTS share_links (
+    token        TEXT PRIMARY KEY,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    role         TEXT    NOT NULL CHECK (role IN ('viewer', 'editor')),
+    created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS collab_docs (
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    path         TEXT    NOT NULL,
+    state        BLOB    NOT NULL,
+    updated_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (workspace_id, path)
+  );
+
   CREATE TABLE IF NOT EXISTS app_secrets (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

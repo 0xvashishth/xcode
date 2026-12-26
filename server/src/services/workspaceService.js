@@ -1,9 +1,15 @@
-import { badRequest, conflict, notFound } from '../errors.js';
+import { randomBytes } from 'node:crypto';
+import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { TEMPLATES } from '../data/templates.js';
 import { transaction } from '../db/transaction.js';
 import { normalizeWorkspacePath, dirname, isInside } from './paths.js';
 
 const NAME_MAX = 60;
+
+/** Access levels, lowest to highest. */
+export const ROLES = ['viewer', 'editor', 'owner'];
+export const roleAtLeast = (role, minimum) => ROLES.indexOf(role) >= ROLES.indexOf(minimum);
+const SHARE_ROLES = ['viewer', 'editor'];
 
 const mapWorkspace = (row) => ({
   id: row.id,
@@ -12,6 +18,9 @@ const mapWorkspace = (row) => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   fileCount: row.file_count ?? undefined,
+  role: row.role ?? 'owner',
+  owner: row.owner_username ? { id: row.user_id, username: row.owner_username } : undefined,
+  shared: row.role ? row.role !== 'owner' : false,
 });
 
 const mapFile = (row, { withContent = false } = {}) => ({
@@ -52,14 +61,30 @@ function cleanName(name) {
   return n;
 }
 
-export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFilesPerWorkspace = 200, maxFileSize = 256 * 1024 } = {}) {
+function cleanRole(role) {
+  if (!SHARE_ROLES.includes(role)) throw badRequest(`Role must be one of ${SHARE_ROLES.join(', ')}`);
+  return role;
+}
+
+/**
+ * @param {object} options
+ * @param {object} [options.hooks] optional callbacks used by the collaboration server to follow
+ *   file changes made through the REST API: `{ fileSaved(wsId, path, content), pathMoved(wsId, from, to), pathRemoved(wsId, path) }`
+ */
+export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFilesPerWorkspace = 200, maxFileSize = 256 * 1024, hooks = {} } = {}) {
+  const FILE_COUNT = "(SELECT COUNT(*) FROM files f WHERE f.workspace_id = w.id AND f.kind = 'file')";
   const listStmt = db.prepare(`
-    SELECT w.*, (SELECT COUNT(*) FROM files f WHERE f.workspace_id = w.id AND f.kind = 'file') AS file_count
-    FROM workspaces w WHERE w.user_id = ? ORDER BY w.updated_at DESC, w.id DESC`);
+    SELECT w.*, ${FILE_COUNT} AS file_count, 'owner' AS role, u.username AS owner_username
+    FROM workspaces w JOIN users u ON u.id = w.user_id WHERE w.user_id = ?
+    UNION ALL
+    SELECT w.*, ${FILE_COUNT} AS file_count, s.role AS role, u.username AS owner_username
+    FROM workspace_shares s JOIN workspaces w ON w.id = s.workspace_id JOIN users u ON u.id = w.user_id WHERE s.user_id = ?
+    ORDER BY updated_at DESC, id DESC`);
   const countStmt = db.prepare('SELECT COUNT(*) AS n FROM workspaces WHERE user_id = ?');
   const getStmt = db.prepare(`
-    SELECT w.*, (SELECT COUNT(*) FROM files f WHERE f.workspace_id = w.id AND f.kind = 'file') AS file_count
-    FROM workspaces w WHERE w.id = ? AND w.user_id = ?`);
+    SELECT w.*, ${FILE_COUNT} AS file_count, u.username AS owner_username,
+      CASE WHEN w.user_id = ? THEN 'owner' ELSE (SELECT role FROM workspace_shares s WHERE s.workspace_id = w.id AND s.user_id = ?) END AS role
+    FROM workspaces w JOIN users u ON u.id = w.user_id WHERE w.id = ?`);
   const insertStmt = db.prepare('INSERT INTO workspaces (user_id, name, entry) VALUES (?, ?, ?)');
   const updateStmt = db.prepare("UPDATE workspaces SET name = ?, entry = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?");
   const touchStmt = db.prepare("UPDATE workspaces SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?");
@@ -73,11 +98,26 @@ export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFiles
   const deleteFileStmt = db.prepare('DELETE FROM files WHERE id = ?');
   const movePathStmt = db.prepare("UPDATE files SET path = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?");
 
-  /** Every operation starts here: the workspace must exist AND belong to the user. */
-  function requireWorkspace(userId, workspaceId) {
+  const sharesStmt = db.prepare('SELECT s.*, u.username, u.email FROM workspace_shares s JOIN users u ON u.id = s.user_id WHERE s.workspace_id = ? ORDER BY s.created_at');
+  const shareStmt = db.prepare('SELECT * FROM workspace_shares WHERE workspace_id = ? AND user_id = ?');
+  const upsertShareStmt = db.prepare('INSERT INTO workspace_shares (workspace_id, user_id, role) VALUES (?, ?, ?) ON CONFLICT(workspace_id, user_id) DO UPDATE SET role = excluded.role');
+  const deleteShareStmt = db.prepare('DELETE FROM workspace_shares WHERE workspace_id = ? AND user_id = ?');
+  const userLookupStmt = db.prepare('SELECT id, username, email FROM users WHERE username = ? OR email = ?');
+  const linksStmt = db.prepare('SELECT * FROM share_links WHERE workspace_id = ? ORDER BY created_at');
+  const linkStmt = db.prepare('SELECT l.*, w.name AS workspace_name, u.username AS owner_username, w.user_id AS owner_id FROM share_links l JOIN workspaces w ON w.id = l.workspace_id JOIN users u ON u.id = w.user_id WHERE l.token = ?');
+  const insertLinkStmt = db.prepare('INSERT INTO share_links (token, workspace_id, role) VALUES (?, ?, ?)');
+  const deleteLinkStmt = db.prepare('DELETE FROM share_links WHERE token = ? AND workspace_id = ?');
+
+  /**
+   * Every operation starts here: the workspace must exist AND the user must have at
+   * least `minRole` on it. Unknown/inaccessible workspaces answer 404 (never 403) so
+   * ids cannot be probed; insufficient role answers 403.
+   */
+  function requireWorkspace(userId, workspaceId, minRole = 'viewer') {
     const id = Number.parseInt(workspaceId, 10);
-    const row = Number.isInteger(id) ? getStmt.get(id, userId) : undefined;
-    if (!row) throw notFound('Workspace not found');
+    const row = Number.isInteger(id) ? getStmt.get(userId, userId, id) : undefined;
+    if (!row || !row.role) throw notFound('Workspace not found');
+    if (!roleAtLeast(row.role, minRole)) throw forbidden(`This action requires ${minRole} access (you have ${row.role})`);
     return row;
   }
 
@@ -114,9 +154,15 @@ export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFiles
     return mapFile(fileStmt.get(workspaceId, relPath), { withContent: true });
   }
 
+  const mapShare = (row) => ({ userId: row.user_id, username: row.username, email: row.email, role: row.role, createdAt: row.created_at });
+  const mapLink = (row) => ({ token: row.token, role: row.role, createdAt: row.created_at });
+
   return {
+    requireWorkspace,
+
+    /** Workspaces the user owns or that were shared with them. */
     list(userId) {
-      return listStmt.all(userId).map(mapWorkspace);
+      return listStmt.all(userId, userId).map(mapWorkspace);
     },
 
     create(userId, { name, template = 'blank' } = {}) {
@@ -141,7 +187,7 @@ export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFiles
     },
 
     update(userId, workspaceId, { name, entry } = {}) {
-      const row = requireWorkspace(userId, workspaceId);
+      const row = requireWorkspace(userId, workspaceId, name === undefined ? 'editor' : 'owner');
       const nextName = name === undefined ? row.name : cleanName(name);
       let nextEntry = row.entry;
       if (entry !== undefined) {
@@ -153,7 +199,7 @@ export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFiles
     },
 
     remove(userId, workspaceId) {
-      const row = requireWorkspace(userId, workspaceId);
+      const row = requireWorkspace(userId, workspaceId, 'owner');
       deleteStmt.run(row.id);
       return { id: row.id };
     },
@@ -167,14 +213,25 @@ export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFiles
     },
 
     saveFile(userId, workspaceId, { path: relPathInput, content = '' } = {}) {
-      const row = requireWorkspace(userId, workspaceId);
+      const row = requireWorkspace(userId, workspaceId, 'editor');
       const relPath = normalizeWorkspacePath(relPathInput);
       const cleaned = checkContent(content);
-      return transaction(db, () => writeFile(row.id, relPath, cleaned));
+      const saved = transaction(db, () => writeFile(row.id, relPath, cleaned));
+      hooks.fileSaved?.(row.id, relPath, cleaned);
+      return saved;
+    },
+
+    /** Used by the collaboration server: persist merged text without re-entering the hooks. */
+    writeCollabContent(workspaceId, relPath, content) {
+      const existing = fileStmt.get(workspaceId, relPath);
+      if (!existing || existing.kind !== 'file') return false;
+      updateContentStmt.run(checkContent(content), existing.id);
+      touchStmt.run(workspaceId);
+      return true;
     },
 
     createFolder(userId, workspaceId, relPathInput) {
-      const row = requireWorkspace(userId, workspaceId);
+      const row = requireWorkspace(userId, workspaceId, 'editor');
       const relPath = normalizeWorkspacePath(relPathInput);
       return transaction(db, () => {
         const existing = fileStmt.get(row.id, relPath);
@@ -188,11 +245,11 @@ export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFiles
 
     /** Rename/move a file or folder (folders move all their descendants). */
     move(userId, workspaceId, { from, to } = {}) {
-      const row = requireWorkspace(userId, workspaceId);
+      const row = requireWorkspace(userId, workspaceId, 'editor');
       const source = normalizeWorkspacePath(from);
       const target = normalizeWorkspacePath(to);
       if (source === target) return mapFile(fileStmt.get(row.id, source) ?? (() => { throw notFound(`"${source}" not found`); })());
-      return transaction(db, () => {
+      const result = transaction(db, () => {
         const node = fileStmt.get(row.id, source);
         if (!node) throw notFound(`"${source}" not found`);
         if (fileStmt.get(row.id, target)) throw conflict(`"${target}" already exists`);
@@ -208,13 +265,15 @@ export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFiles
         touchStmt.run(row.id);
         return mapFile(fileStmt.get(row.id, target));
       });
+      hooks.pathMoved?.(row.id, source, target);
+      return result;
     },
 
     /** Delete a file, or a folder with everything inside it. */
     removePath(userId, workspaceId, relPathInput) {
-      const row = requireWorkspace(userId, workspaceId);
+      const row = requireWorkspace(userId, workspaceId, 'editor');
       const relPath = normalizeWorkspacePath(relPathInput);
-      return transaction(db, () => {
+      const result = transaction(db, () => {
         const node = fileStmt.get(row.id, relPath);
         if (!node) throw notFound(`"${relPath}" not found`);
         const affected = node.kind === 'folder' ? filesStmt.all(row.id).filter((f) => isInside(relPath, f.path)) : [node];
@@ -223,6 +282,8 @@ export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFiles
         touchStmt.run(row.id);
         return { removed: affected.map((f) => f.path) };
       });
+      hooks.pathRemoved?.(row.id, relPath);
+      return result;
     },
 
     /** All files with content – used to materialise the workspace for a run. */
@@ -232,6 +293,80 @@ export function createWorkspaceService(db, { maxWorkspacesPerUser = 50, maxFiles
         workspace: mapWorkspace(row),
         files: filesStmt.all(row.id).filter((f) => f.kind === 'file').map((f) => ({ path: f.path, content: f.content })),
       };
+    },
+
+    // ── sharing ───────────────────────────────────────────────
+    /** Members and invite links (owner only). */
+    shares(userId, workspaceId) {
+      const row = requireWorkspace(userId, workspaceId, 'owner');
+      return {
+        owner: { id: row.user_id, username: row.owner_username },
+        members: sharesStmt.all(row.id).map(mapShare),
+        links: linksStmt.all(row.id).map(mapLink),
+      };
+    },
+
+    /** Grant (or change) access for a user identified by username or email. */
+    share(userId, workspaceId, { user: identifier, role } = {}) {
+      const row = requireWorkspace(userId, workspaceId, 'owner');
+      const cleanRoleValue = cleanRole(role);
+      const lookup = String(identifier ?? '').trim();
+      if (!lookup) throw badRequest('Provide a username or email to share with');
+      const target = userLookupStmt.get(lookup, lookup.toLowerCase());
+      if (!target) throw notFound(`No user found for "${lookup}"`);
+      if (target.id === row.user_id) throw badRequest('You already own this workspace');
+      upsertShareStmt.run(row.id, target.id, cleanRoleValue);
+      return mapShare({ ...shareStmt.get(row.id, target.id), username: target.username, email: target.email });
+    },
+
+    unshare(userId, workspaceId, targetUserId) {
+      const row = requireWorkspace(userId, workspaceId, 'owner');
+      const id = Number.parseInt(targetUserId, 10);
+      const changes = Number.isInteger(id) ? deleteShareStmt.run(row.id, id).changes : 0;
+      if (!changes) throw notFound('That user does not have access to this workspace');
+      hooks.accessRevoked?.(row.id, id);
+      return { removed: id };
+    },
+
+    /** A member can leave a workspace that was shared with them. */
+    leave(userId, workspaceId) {
+      const row = requireWorkspace(userId, workspaceId);
+      if (row.role === 'owner') throw badRequest('Owners cannot leave their own workspace – delete it instead');
+      deleteShareStmt.run(row.id, userId);
+      hooks.accessRevoked?.(row.id, userId);
+      return { left: row.id };
+    },
+
+    createShareLink(userId, workspaceId, { role } = {}) {
+      const row = requireWorkspace(userId, workspaceId, 'owner');
+      const token = randomBytes(18).toString('base64url');
+      insertLinkStmt.run(token, row.id, cleanRole(role));
+      return mapLink(linksStmt.all(row.id).find((l) => l.token === token));
+    },
+
+    revokeShareLink(userId, workspaceId, token) {
+      const row = requireWorkspace(userId, workspaceId, 'owner');
+      if (!deleteLinkStmt.run(String(token), row.id).changes) throw notFound('Share link not found');
+      return { revoked: token };
+    },
+
+    /** Preview what a link grants (no side effects). */
+    inspectShareLink(token) {
+      const link = linkStmt.get(String(token ?? ''));
+      if (!link) throw notFound('This share link is invalid or has been revoked');
+      return { workspaceId: link.workspace_id, workspaceName: link.workspace_name, owner: link.owner_username, role: link.role };
+    },
+
+    /** Redeem a link: grants the link's role to the current user. */
+    joinByLink(userId, token) {
+      const link = linkStmt.get(String(token ?? ''));
+      if (!link) throw notFound('This share link is invalid or has been revoked');
+      if (link.owner_id === userId) return { workspaceId: link.workspace_id, role: 'owner' };
+      const existing = shareStmt.get(link.workspace_id, userId);
+      // never downgrade an existing editor through a viewer link
+      const role = existing && roleAtLeast(existing.role, link.role) ? existing.role : link.role;
+      upsertShareStmt.run(link.workspace_id, userId, role);
+      return { workspaceId: link.workspace_id, role };
     },
   };
 }

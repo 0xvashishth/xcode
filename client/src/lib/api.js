@@ -81,6 +81,16 @@ export const api = {
   lintWorkspace: (id, payload, opts) => request(`/workspaces/${encodeURIComponent(id)}/lint`, { method: 'POST', body: payload, ...opts }),
   logoutAll: (opts) => request('/auth/logout-all', { method: 'POST', ...opts }),
 
+  // ── sharing ────────────────────────────────────────────────
+  workspaceShares: (id, opts) => request(`/workspaces/${encodeURIComponent(id)}/shares`, opts),
+  shareWorkspace: (id, payload, opts) => request(`/workspaces/${encodeURIComponent(id)}/shares`, { method: 'POST', body: payload, ...opts }),
+  unshareWorkspace: (id, userId, opts) => request(`/workspaces/${encodeURIComponent(id)}/shares/${encodeURIComponent(userId)}`, { method: 'DELETE', ...opts }),
+  leaveWorkspace: (id, opts) => request(`/workspaces/${encodeURIComponent(id)}/leave`, { method: 'POST', body: {}, ...opts }),
+  createShareLink: (id, role, opts) => request(`/workspaces/${encodeURIComponent(id)}/share-links`, { method: 'POST', body: { role }, ...opts }),
+  revokeShareLink: (id, token, opts) => request(`/workspaces/${encodeURIComponent(id)}/share-links/${encodeURIComponent(token)}`, { method: 'DELETE', ...opts }),
+  inspectShareLink: (token, opts) => request(`/workspaces/join/${encodeURIComponent(token)}`, opts),
+  joinShareLink: (token, opts) => request(`/workspaces/join/${encodeURIComponent(token)}`, { method: 'POST', body: {}, ...opts }),
+
   // ── AI assistant ───────────────────────────────────────────
   aiPresets: (opts) => request('/ai/presets', opts).then((d) => d.presets),
   aiSettings: (opts) => request('/ai/settings', opts),

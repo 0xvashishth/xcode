@@ -91,3 +91,18 @@ describe('EditorTabs', () => {
     expect(screen.getByText(/Open a file from the explorer/)).toBeInTheDocument();
   });
 });
+
+describe('FileTree (read-only)', () => {
+  it('hides every mutating control for viewers', () => {
+    const a = actions();
+    render(<FileTree tree={SAMPLE_WORKSPACE.tree} name="Demo" state={{ expanded: new Set(['utils']), activePath: null, dirty: new Set(), editing: null, readOnly: true }} actions={a} />);
+    expect(screen.getByText('view only')).toBeInTheDocument();
+    expect(screen.queryByLabelText('New file')).toBeNull();
+    expect(screen.queryByLabelText('Rename main.py')).toBeNull();
+    expect(screen.queryByLabelText('Delete utils')).toBeNull();
+    fireEvent.click(screen.getByText('main.py'));
+    expect(a.open).toHaveBeenCalledWith('main.py');
+    render(<FileTree tree={[]} name="Empty" state={{ expanded: new Set(), activePath: null, dirty: new Set(), editing: null, readOnly: true }} actions={a} />);
+    expect(screen.getByText(/has no files yet/)).toBeInTheDocument();
+  });
+});

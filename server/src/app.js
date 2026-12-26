@@ -14,6 +14,7 @@ import { authRouter } from './routes/auth.js';
 import { workspacesRouter } from './routes/workspaces.js';
 import { createAiService } from './services/aiService.js';
 import { aiRouter } from './routes/ai.js';
+import { createCollabServer } from './collab/collabServer.js';
 import { healthRouter } from './routes/health.js';
 import { executeRouter } from './routes/execute.js';
 import { quizzesRouter } from './routes/quizzes.js';
@@ -41,6 +42,7 @@ export function createApp({ db, runner, config = {} } = {}) {
       maxCodeLength: config.maxCodeLength,
     });
 
+  const collabHooks = {};
   const services = {
     quizzes: createQuizService(database),
     runner: codeRunner,
@@ -51,6 +53,7 @@ export function createApp({ db, runner, config = {} } = {}) {
       maxWorkspacesPerUser: config.maxWorkspacesPerUser,
       maxFilesPerWorkspace: config.maxFilesPerWorkspace,
       maxFileSize: config.maxFileSize,
+      hooks: collabHooks,
     }),
     rateLimiter: createRateLimiter({ limit: config.authRateLimit ?? 30 }),
     ai: createAiService(database, { secret: config.aiSecret, timeoutMs: config.aiTimeoutMs, fetchImpl: config.aiFetch }),
@@ -86,5 +89,16 @@ export function createApp({ db, runner, config = {} } = {}) {
 
   app.locals.db = database;
   app.locals.services = services;
+
+  /**
+   * Attach the real-time collaboration WebSocket endpoint to an HTTP server
+   * (`const server = app.listen(); app.locals.attachCollab(server)`).
+   */
+  app.locals.attachCollab = (server, options = {}) => {
+    const collab = createCollabServer({ server, auth: services.auth, workspaces: services.workspaces, db: database, ...options });
+    Object.assign(collabHooks, collab.hooks);
+    services.collab = collab;
+    return collab;
+  };
   return app;
 }

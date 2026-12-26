@@ -16,10 +16,15 @@
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
     "framer-motion": "^11.15.0",
+    "lib0": "^0.2.99",
     "monaco-editor": "^0.52.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^7.1.1"
+    "react-router-dom": "^7.1.1",
+    "y-monaco": "^0.1.6",
+    "y-protocols": "^1.0.6",
+    "y-websocket": "^2.1.0",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

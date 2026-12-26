@@ -30,6 +30,12 @@ there is nothing native to compile).
   tabs with dirty markers, per-file undo history, rename/move/delete, starter templates,
   and **imports between files using relative paths** (`from utils.helpers import x`,
   `require('./lib/math')`, `#include "lib/mathx.h"`, `javac` of every `.java` file, …).
+- **Real-time collaboration (Google-Docs style)** — share a workspace with other users as
+  *editor* or *viewer* (by username/email or via invite links). Everyone in a file edits the
+  same document simultaneously: edits merge conflict-free via a CRDT (Yjs), remote cursors
+  and selections are shown, presence avatars list who is in the file, and the server keeps
+  the merged text in SQLite so runs/lints/REST always see it. Viewers get a read-only editor
+  and — enforced server-side — their updates are dropped even if they tamper with the client.
 - **Import & sandbox guardrails** — see [Workspace isolation](#workspace-isolation) below.
 - **AI assistant (bring your own key)** — a chat side panel in the playground and in
   workspaces that sees the current file, selection, diagnostics, stdin and last run output.
@@ -104,6 +110,16 @@ All commands:
 | `make start`       | Build, then serve API **and** the built app from one Node process       |
 | `make db-reset`    | Delete the SQLite file and re-seed the default quizzes                  |
 | `make clean`       | Remove `node_modules`, builds, coverage and databases                   |
+
+## Real-time collaboration
+
+| Piece | How it works |
+| ----- | ------------ |
+| Roles | `owner` (everything incl. sharing, rename, delete) › `editor` (files, entry, run) › `viewer` (read & run). Checked on every REST route (`403` for a too-low role, `404` for no access) and at WebSocket upgrade. |
+| Transport | `ws(s)://…/api/collab?workspace=<id>&path=<file>` speaking the y-websocket protocol (sync + awareness), authenticated with the session cookie (or `?token=`). The Vite dev server proxies it. |
+| CRDT | One `Y.Doc` per open file on the server (`collab_docs` stores the encoded state, `files.content` is updated with the merged text ~0.8 s after the last edit and on disconnect). Clients bind Monaco with `y-monaco`. |
+| Permission enforcement | Viewer connections may request state but any document update they send is discarded and answered with a `readonly` notice. Revoking access closes that user's sessions (`4403`); renames/deletes close rooms (`4005`/`4404`) and the client reacts. |
+| REST ↔ live | Saving a file through the API while people are editing applies a minimal diff to the shared document; runs send the live buffers as overrides so they never lag behind. |
 
 ## Workspace isolation
 
@@ -190,6 +206,12 @@ All endpoints are under `/api` and speak JSON.
 | POST   | `/workspaces/:id/files/move`  | Rename or move (`{ from, to }`), folders included     |
 | POST   | `/workspaces/:id/run`         | `{ entry?, stdin?, overrides? }` → run the project (422 on import violations) |
 | POST   | `/workspaces/:id/lint`        | `{ path, content? }` → diagnostics for one file in project context |
+| GET/POST | `/workspaces/:id/shares`    | Members (owner only) / add or change `{ user, role }`     |
+| DELETE | `/workspaces/:id/shares/:userId` | Remove a member                                   |
+| POST   | `/workspaces/:id/leave`       | Leave a workspace shared with you                   |
+| POST/DELETE | `/workspaces/:id/share-links[/:token]` | Create `{ role }` / revoke invite links |
+| GET/POST | `/workspaces/join/:token`   | Preview / redeem an invite link                     |
+| WS     | `/api/collab?workspace=&path=` | Real-time editing session (see above)              |
 | GET    | `/ai/presets`                 | Provider presets (public)                           |
 | GET/PUT | `/ai/settings`               | Your AI configuration (key returned masked) / update it |
 | DELETE | `/ai/settings/key`            | Remove the stored API key                           |
@@ -229,7 +251,11 @@ different Formspree form with `VITE_FORMSPREE_ENDPOINT` (see `client/.env.exampl
 Both workspaces use [Vitest](https://vitest.dev) with V8 coverage and **80 % thresholds for
 lines, branches, functions and statements** — `make test` fails if any of them drops below.
 
-- **Server** (`server/tests`): unit tests for every service (AI settings encryption/validation,
+- **Server** (`server/tests`): real WebSocket clients exercising the collaboration server
+  (concurrent edits converging, viewer updates rejected, presence, persistence/reload,
+  REST-save propagation, rename/delete/revocation close codes, auth failures at upgrade),
+  role enforcement on every workspace operation, sharing and invite links, unit tests for
+  every service (AI settings encryption/validation,
   every provider adapter's request/response shape, prompt building, chat/complete/test flows
   with a mocked provider incl. 401/timeout/malformed replies, auth & sessions, path
   validation, the import scanner for every language, workspace/file storage incl. ownership

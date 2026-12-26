@@ -307,3 +307,198 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── collaboration ───────────────────────────────────────── */
+.presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.presence-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+
+.presence-connected {
+  background: var(--green);
+  animation: pulse-ring 1.8s ease-out infinite;
+}
+
+.presence-connecting,
+.presence-syncing {
+  background: var(--amber);
+}
+
+.presence-error {
+  background: var(--red);
+}
+
+.presence-avatars {
+  display: inline-flex;
+  margin-left: 0.2rem;
+}
+
+.presence-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #fff;
+  border: 2px solid var(--bg-2);
+  margin-left: -6px;
+}
+
+.presence-avatar.more {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.role-badge {
+  text-transform: capitalize;
+}
+
+/* remote cursors rendered by y-monaco */
+.yRemoteSelection {
+  background-color: rgba(124, 108, 255, 0.25);
+}
+
+.yRemoteSelectionHead {
+  position: absolute;
+  border-left: 2px solid #7c6cff;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.yRemoteSelectionHead::after {
+  content: attr(data-name);
+  position: absolute;
+  top: -1.2em;
+  left: -2px;
+  font-size: 0.65rem;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #7c6cff;
+  color: #fff;
+  white-space: nowrap;
+}
+
+/* share dialog */
+.share-dialog h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.share-add {
+  display: grid;
+  grid-template-columns: 1fr 130px auto;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.share-section {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin: 1rem 0 0.5rem;
+}
+
+.share-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.share-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.2);
+  font-size: 0.88rem;
+  min-height: 40px;
+}
+
+.share-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--surface-2);
+  flex: 0 0 auto;
+}
+
+.share-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-name .muted {
+  font-size: 0.78rem;
+}
+
+.share-role {
+  width: auto;
+  padding: 0.35rem 1.8rem 0.35rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+.share-link {
+  flex: 1;
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-link-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.share-empty {
+  font-size: 0.82rem;
+}
+
+.join-card {
+  width: min(480px, 100%);
+  margin: 0 auto;
+  padding: 2rem;
+  text-align: center;
+  background: var(--bg-2);
+}
+
+.join-card h1 {
+  font-size: 1.5rem;
+  margin: 1rem 0 0.5rem;
+}
+
+.join-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+}

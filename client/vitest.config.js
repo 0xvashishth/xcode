@@ -14,6 +14,9 @@ export default defineConfig({
       { find: '@monaco-editor/react', replacement: stub('monaco-react.jsx') },
       { find: /^.*lib\/monaco\/index\.js$/, replacement: stub('empty.js') },
       { find: /^monaco-editor(\/.*)?$/, replacement: stub('empty.js') },
+      // Real-time collaboration: the CRDT (yjs) is real, the transport/editor glue is stubbed.
+      { find: 'y-websocket', replacement: stub('y-websocket.js') },
+      { find: 'y-monaco', replacement: stub('y-monaco.js') },
     ],
   },
   test: {

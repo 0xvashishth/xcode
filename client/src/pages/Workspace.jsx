@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { isRunnable, languageForPath, monacoLanguageForPath } from '../lib/languages.js';
 import { useLocalStorage } from '../hooks/useLocalStorage.js';
 import { useDiagnostics } from '../hooks/useDiagnostics.js';
 import { useToast } from '../hooks/useToast.jsx';
 import { useAiSettings } from '../hooks/useAiSettings.js';
+import { useCollab } from '../hooks/useCollab.js';
+import { useAuth } from '../lib/auth.jsx';
 import { AssistantPanel } from '../components/ai/AssistantPanel.jsx';
+import { ShareDialog } from '../components/ide/ShareDialog.jsx';
+import { Presence } from '../components/ide/Presence.jsx';
 import { CodeEditor } from '../components/playground/CodeEditor.jsx';
 import { OutputPanel } from '../components/playground/OutputPanel.jsx';
 import { ProblemsPanel } from '../components/playground/ProblemsPanel.jsx';
@@ -15,7 +19,7 @@ import { EditorSettings, DEFAULT_SETTINGS } from '../components/playground/Edito
 import { FileTree } from '../components/ide/FileTree.jsx';
 import { EditorTabs } from '../components/ide/EditorTabs.jsx';
 import { Loader, ErrorState } from '../components/Loader.jsx';
-import { ArrowLeftIcon, PlayIcon, SaveIcon, SettingsIcon, WandIcon, SearchIcon, ExpandIcon, FolderIcon, SparkIcon } from '../components/Icons.jsx';
+import { ArrowLeftIcon, PlayIcon, SaveIcon, SettingsIcon, WandIcon, SearchIcon, ExpandIcon, FolderIcon, SparkIcon, UsersIcon, LogOutIcon } from '../components/Icons.jsx';
 import '../components/playground/Playground.css';
 import '../components/ide/ide.css';
 
@@ -27,6 +31,8 @@ const rebase = (from, to, p) => (p === from ? to : `${to}${p.slice(from.length)}
 export function Workspace() {
   const { id } = useParams();
   const { toast } = useToast();
+  const navigate = useNavigate();
+  const { user, setUser } = useAuth();
   const editorRef = useRef(null);
   const containerRef = useRef(null);
 
@@ -53,10 +59,20 @@ export function Workspace() {
   const [settings, setSettings] = useLocalStorage('xcode:editor', DEFAULT_SETTINGS);
   const [assistantOpen, setAssistantOpen] = useLocalStorage('xcode:assistant', false);
   const { inlineCompletion } = useAiSettings();
+  const [editorInstance, setEditorInstance] = useState(null);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const activeBuffer = activePath ? buffers[activePath] : null;
   const activeLanguage = activePath ? languageForPath(activePath) : null;
+  const role = ws?.role ?? 'viewer';
+  const readOnly = role === 'viewer';
   const dirty = useMemo(() => new Set(Object.keys(buffers).filter((p) => buffers[p].content !== buffers[p].saved)), [buffers]);
+
+  // ── real-time collaboration for the active file ───────────
+  const collab = useCollab({ workspaceId: ws?.id, path: activeBuffer ? activePath : null, editor: editorInstance, user, role });
+  const live = collab.live;
+  const liveRef = useRef(false);
+  liveRef.current = live;
   const runtime = activeLanguage ? runtimes.find((r) => r.id === activeLanguage.id) : null;
   const entryPath = activePath && isRunnable(activePath) ? activePath : ws?.entry || null;
 
@@ -157,9 +173,37 @@ export function Workspace() {
   };
 
   const updateContent = (value) => {
-    if (!activePath) return;
-    setBuffers((b) => ({ ...b, [activePath]: { ...b[activePath], content: value } }));
+    if (!activePath || readOnly) return;
+    // While collaborating, the server persists the shared document – nothing is "unsaved".
+    setBuffers((b) => ({ ...b, [activePath]: { ...b[activePath], content: value, saved: liveRef.current ? value : b[activePath].saved } }));
   };
+
+  // When a session goes live, the shared document is the source of truth: mark the buffer clean.
+  useEffect(() => {
+    if (!live || !activePath) return;
+    setBuffers((b) => (b[activePath] ? { ...b, [activePath]: { ...b[activePath], saved: b[activePath].content } } : b));
+  }, [live, activePath]);
+
+  // Server notices (e.g. a viewer trying to type) and fatal session events.
+  useEffect(() => {
+    if (collab.notice?.type === 'readonly') toast(collab.notice.message, { tone: 'error' });
+  }, [collab.notice, toast]);
+  useEffect(() => {
+    if (!collab.fatal) return;
+    const { code, message } = collab.fatal;
+    toast(message, { tone: 'error' });
+    if (code === 4404 || code === 4005) {
+      const gone = activePath;
+      setTabs((t) => t.filter((p) => p !== gone));
+      setActivePath((p) => (p === gone ? null : p));
+      refresh().catch(() => {});
+    } else if (code === 4403) {
+      navigate('/workspaces', { replace: true });
+    } else if (code === 4401) {
+      setUser(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collab.fatal]);
 
   const saveFile = useCallback(
     async (path) => {
@@ -263,8 +307,9 @@ export function Workspace() {
     setViolations(null);
     setTab('output');
     try {
-      await saveAll();
-      const data = await api.runWorkspace(id, { entry: entryPath, stdin });
+      if (!readOnly) await saveAll();
+      const overrides = Object.fromEntries(Object.entries(buffers).map(([p, b]) => [p, b.content]));
+      const data = await api.runWorkspace(id, { entry: entryPath, stdin, overrides });
       setResult(data);
     } catch (err) {
       setResult(null);
@@ -273,13 +318,23 @@ export function Workspace() {
     } finally {
       setRunning(false);
     }
-  }, [running, entryPath, id, stdin, saveAll, toast]);
+  }, [running, entryPath, id, stdin, saveAll, toast, readOnly, buffers]);
 
   const setAsEntry = async () => {
     try {
       await api.updateWorkspace(id, { entry: activePath });
       await refresh();
       toast(`Entry file set to ${activePath}`, { tone: 'success' });
+    } catch (err) {
+      toast(err.message, { tone: 'error' });
+    }
+  };
+
+  const leaveWorkspace = async () => {
+    if (!window.confirm(`Leave "${ws.name}"? You will need a new invite to get back in.`)) return;
+    try {
+      await api.leaveWorkspace(id);
+      navigate('/workspaces', { replace: true });
     } catch (err) {
       toast(err.message, { tone: 'error' });
     }
@@ -340,23 +395,42 @@ export function Workspace() {
           </Link>
           <span className="ide-toolbar-title">
             <FolderIcon width={16} height={16} /> {ws.name}
+            {ws.shared && (
+              <span className={`badge role-badge ${role === 'editor' ? 'badge-accent' : ''}`} title={`Shared by ${ws.owner?.username}`}>
+                {role}
+              </span>
+            )}
             <span className="muted">
               · entry: <code className="mono">{ws.entry || 'none'}</code>
             </span>
           </span>
-          {activePath && isRunnable(activePath) && activePath !== ws.entry && (
+          {!readOnly && activePath && isRunnable(activePath) && activePath !== ws.entry && (
             <button type="button" className="btn btn-sm btn-ghost" onClick={setAsEntry}>
               Set as entry
             </button>
           )}
+          <Presence status={collab.status} peers={collab.peers} user={user} />
           <span className="toolbar-spacer" />
           <div className="toolbar-actions">
-            <button type="button" className="btn btn-icon" onClick={saveActive} disabled={!activePath || !dirty.has(activePath) || saving} title="Save (Ctrl+S)" aria-label="Save file">
-              <SaveIcon width={17} height={17} />
-            </button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => saveAll().then(() => toast('All files saved', { tone: 'success' })).catch(() => {})} disabled={dirty.size === 0 || saving}>
-              Save all{dirty.size > 0 ? ` (${dirty.size})` : ''}
-            </button>
+            {role === 'owner' ? (
+              <button type="button" className="btn btn-sm" onClick={() => setShareOpen(true)}>
+                <UsersIcon width={15} height={15} /> Share
+              </button>
+            ) : (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={leaveWorkspace} title="Leave this shared workspace">
+                <LogOutIcon width={15} height={15} /> Leave
+              </button>
+            )}
+            {!readOnly && (
+              <>
+                <button type="button" className="btn btn-icon" onClick={saveActive} disabled={!activePath || !dirty.has(activePath) || saving} title={live ? 'Auto-saved while collaborating' : 'Save (Ctrl+S)'} aria-label="Save file">
+                  <SaveIcon width={17} height={17} />
+                </button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => saveAll().then(() => toast('All files saved', { tone: 'success' })).catch(() => {})} disabled={dirty.size === 0 || saving}>
+                  Save all{dirty.size > 0 ? ` (${dirty.size})` : ''}
+                </button>
+              </>
+            )}
             <button type="button" className="btn btn-icon" onClick={() => editorRef.current?.format()} title="Format document" aria-label="Format document" disabled={!activePath}>
               <WandIcon width={17} height={17} />
             </button>
@@ -391,7 +465,7 @@ export function Workspace() {
         <div className={assistantOpen ? 'with-assistant' : undefined}>
         <div className="ide">
           <aside className="ide-sidebar card">
-            <FileTree tree={ws.tree} name={ws.name} state={{ expanded, activePath, dirty, editing }} actions={treeActions} />
+            <FileTree tree={ws.tree} name={ws.name} state={{ expanded, activePath, dirty, editing, readOnly }} actions={treeActions} />
           </aside>
 
           <div className="ide-main">
@@ -415,7 +489,9 @@ export function Workspace() {
                       onSave={saveActive}
                       onCursorChange={setCursor}
                       onProblemsChange={setProblems}
-                      inlineCompletion={completionHandler}
+                      inlineCompletion={readOnly ? null : completionHandler}
+                      readOnly={readOnly}
+                      onMount={setEditorInstance}
                     />
                   </div>
                   <StatusBar
@@ -425,6 +501,7 @@ export function Workspace() {
                     lintStatus={problemsStatus}
                     runtime={runtime}
                     onProblemsClick={() => setTab('problems')}
+                    collab={{ status: collab.status, peers: collab.peers }}
                   />
                 </>
               ) : activePath ? (
@@ -432,7 +509,7 @@ export function Workspace() {
               ) : (
                 <div className="ide-empty">
                   <p>
-                    Select a file in the explorer, or create one with the <strong>+</strong> buttons.
+                    {readOnly ? 'Select a file in the explorer to read it. You have view-only access.' : <>Select a file in the explorer, or create one with the <strong>+</strong> buttons.</>}
                     <br />
                     Import sibling files with relative paths — e.g. <code className="mono">from utils.helpers import x</code> or{' '}
                     <code className="mono">require(&apos;./lib/math&apos;)</code>.
@@ -484,9 +561,16 @@ export function Workspace() {
             </div>
           </div>
         </div>
-        <AssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} getContext={assistantContext} onInsert={insertFromAssistant} onReplace={(text) => activePath && updateContent(text)} />
+        <AssistantPanel
+          open={assistantOpen}
+          onClose={() => setAssistantOpen(false)}
+          getContext={assistantContext}
+          onInsert={readOnly ? undefined : insertFromAssistant}
+          onReplace={readOnly ? undefined : (text) => activePath && updateContent(text)}
+        />
         </div>
       </div>
+      {role === 'owner' && <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} workspaceId={ws.id} workspaceName={ws.name} />}
     </div>
   );
 }

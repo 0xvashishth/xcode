@@ -8,14 +8,21 @@ export const __test = { lastEditor: null, lastMonaco: monaco };
 
 export default function EditorStub({ value, onChange, language, path, theme, options, beforeMount, onMount }) {
   const mounted = useRef(false);
+  const initialPath = useRef(path);
   useEffect(() => {
     if (mounted.current) return;
     mounted.current = true;
     beforeMount?.(monaco);
-    const editor = createFakeEditor();
+    const editor = createFakeEditor({ uri: initialPath.current });
     __test.lastEditor = editor;
     onMount?.(editor, monaco);
   }, [beforeMount, onMount]);
+  // mimic @monaco-editor/react swapping the model when `path` changes
+  useEffect(() => {
+    const editor = __test.lastEditor;
+    if (!editor || !path) return;
+    editor.__setModelUri(path);
+  }, [path]);
 
   return (
     <textarea
@@ -26,6 +33,8 @@ export default function EditorStub({ value, onChange, language, path, theme, opt
       data-fontsize={options?.fontSize}
       data-minimap={String(options?.minimap?.enabled)}
       data-wordwrap={options?.wordWrap}
+      data-readonly={String(Boolean(options?.readOnly))}
+      readOnly={Boolean(options?.readOnly)}
       value={value}
       onChange={(e) => onChange?.(e.target.value)}
       onKeyDown={(e) => {

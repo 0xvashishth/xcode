@@ -73,6 +73,7 @@ function TreeNode({ node, depth, state, actions }) {
               <span className="tree-name">{node.name}</span>
               {dirty && <span className="tree-dirty" title="Unsaved changes" />}
             </button>
+            {!state.readOnly && (
             <span className="tree-actions">
               {isFolder && (
                 <>
@@ -91,6 +92,7 @@ function TreeNode({ node, depth, state, actions }) {
                 <TrashIcon width={14} height={14} />
               </button>
             </span>
+            )}
           </>
         )}
       </div>
@@ -129,14 +131,18 @@ export function FileTree({ tree, state, actions, name }) {
         <span className="tree-title" title={name}>
           {name}
         </span>
-        <span className="tree-head-actions">
-          <button type="button" className="tree-action" title="New file" aria-label="New file" onClick={() => actions.startCreate('file', '')}>
-            <FilePlusIcon width={15} height={15} />
-          </button>
-          <button type="button" className="tree-action" title="New folder" aria-label="New folder" onClick={() => actions.startCreate('folder', '')}>
-            <FolderPlusIcon width={15} height={15} />
-          </button>
-        </span>
+        {state.readOnly ? (
+          <span className="badge">view only</span>
+        ) : (
+          <span className="tree-head-actions">
+            <button type="button" className="tree-action" title="New file" aria-label="New file" onClick={() => actions.startCreate('file', '')}>
+              <FilePlusIcon width={15} height={15} />
+            </button>
+            <button type="button" className="tree-action" title="New folder" aria-label="New folder" onClick={() => actions.startCreate('folder', '')}>
+              <FolderPlusIcon width={15} height={15} />
+            </button>
+          </span>
+        )}
       </div>
       <ul role="tree" className="tree-list">
         {creatingAtRoot && (
@@ -153,7 +159,7 @@ export function FileTree({ tree, state, actions, name }) {
         {tree.map((node) => (
           <TreeNode key={node.path} node={node} depth={0} state={state} actions={actions} />
         ))}
-        {tree.length === 0 && !creatingAtRoot && <li className="tree-empty muted">No files yet. Create one above.</li>}
+        {tree.length === 0 && !creatingAtRoot && <li className="tree-empty muted">{state.readOnly ? 'This workspace has no files yet.' : 'No files yet. Create one above.'}</li>}
       </ul>
     </nav>
   );

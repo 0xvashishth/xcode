@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth.jsx';
 import { useToast } from '../hooks/useToast.jsx';
 import { Loader, ErrorState } from '../components/Loader.jsx';
 import { formatDate, pluralize } from '../lib/format.js';
-import { FolderIcon, PlusIcon, TrashIcon, ArrowRightIcon } from '../components/Icons.jsx';
+import { FolderIcon, PlusIcon, TrashIcon, ArrowRightIcon, UsersIcon, LogOutIcon } from '../components/Icons.jsx';
 import './Workspaces.css';
 
 export function Workspaces() {
@@ -59,6 +59,17 @@ export function Workspaces() {
     }
   };
 
+  const leave = async (ws) => {
+    if (!window.confirm(`Leave "${ws.name}"? You will need a new invite to get back in.`)) return;
+    try {
+      await api.leaveWorkspace(ws.id);
+      setWorkspaces((list) => list.filter((w) => w.id !== ws.id));
+      toast(`You left "${ws.name}"`, { tone: 'success' });
+    } catch (err) {
+      toast(err.message, { tone: 'error' });
+    }
+  };
+
   return (
     <div className="page container">
       <div className="page-head">
@@ -66,7 +77,7 @@ export function Workspaces() {
         <h1>
           Hello, <span className="gradient-text">{user?.username}</span>
         </h1>
-        <p>Each workspace is a private project with its own files and folders. Run any file as the entry point.</p>
+        <p>Each workspace is a project with its own files and folders. Share one to edit together in real time, or run any file as the entry point.</p>
       </div>
 
       <form className="ws-create card" onSubmit={create}>
@@ -99,20 +110,28 @@ export function Workspaces() {
           {workspaces.map((ws) => (
             <motion.li key={ws.id} className="ws-card card glow-card" variants={{ hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0 } }}>
               <Link to={`/workspaces/${ws.id}`} className="ws-card-main" data-testid={`workspace-${ws.id}`}>
-                <span className="ws-icon">
-                  <FolderIcon />
-                </span>
+                <span className="ws-icon">{ws.shared ? <UsersIcon /> : <FolderIcon />}</span>
                 <span className="ws-card-body">
-                  <strong>{ws.name}</strong>
+                  <strong>
+                    {ws.name}
+                    {ws.shared && <span className={`badge role-badge ${ws.role === 'editor' ? 'badge-accent' : ''}`} style={{ marginLeft: '0.5rem' }}>{ws.role}</span>}
+                  </strong>
                   <span className="muted">
+                    {ws.shared ? `shared by ${ws.owner?.username} · ` : ''}
                     {pluralize(ws.fileCount ?? 0, 'file')} · {ws.entry ? `entry ${ws.entry}` : 'no entry file'} · updated {formatDate(ws.updatedAt)}
                   </span>
                 </span>
                 <ArrowRightIcon width={16} height={16} className="ws-arrow" />
               </Link>
-              <button type="button" className="btn btn-icon ws-delete" aria-label={`Delete ${ws.name}`} onClick={() => remove(ws)}>
-                <TrashIcon width={16} height={16} />
-              </button>
+              {ws.shared ? (
+                <button type="button" className="btn btn-icon ws-delete" aria-label={`Leave ${ws.name}`} title="Leave workspace" onClick={() => leave(ws)}>
+                  <LogOutIcon width={16} height={16} />
+                </button>
+              ) : (
+                <button type="button" className="btn btn-icon ws-delete" aria-label={`Delete ${ws.name}`} onClick={() => remove(ws)}>
+                  <TrashIcon width={16} height={16} />
+                </button>
+              )}
             </motion.li>
           ))}
         </motion.ul>

@@ -1,6 +1,6 @@
 import { AlertIcon, XIcon } from '../Icons.jsx';
 
-export function StatusBar({ cursor, language, problems = [], lintStatus, runtime, onProblemsClick }) {
+export function StatusBar({ cursor, language, problems = [], lintStatus, runtime, onProblemsClick, collab }) {
   const errors = problems.filter((p) => p.severity === 'error').length;
   const warnings = problems.filter((p) => p.severity === 'warning').length;
   return (
@@ -12,6 +12,11 @@ export function StatusBar({ cursor, language, problems = [], lintStatus, runtime
       <span className="status-item">
         {lintStatus === 'checking' ? 'Checking…' : lintStatus === 'unsupported' ? 'Diagnostics off' : lintStatus === 'ok' ? 'Diagnostics on' : ''}
       </span>
+      {collab && collab.status !== 'off' && (
+        <span className={`status-item status-collab status-collab-${collab.status}`} data-testid="status-collab">
+          {collab.status === 'connected' ? `Live · ${collab.peers.length + 1} editing` : collab.status === 'error' ? 'Collaboration offline' : 'Connecting…'}
+        </span>
+      )}
       <span className="status-spacer" />
       <span className="status-item">
         Ln {cursor.line}, Col {cursor.column}

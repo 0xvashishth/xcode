@@ -36,6 +36,28 @@ describe('Workspaces page', () => {
     await waitFor(() => expect(screen.queryByTestId('workspace-1')).toBeNull());
   });
 
+  it('shows shared workspaces with their role and lets members leave', async () => {
+    const shared = { ...SAMPLE_WORKSPACE, id: 5, name: 'Team', role: 'editor', shared: true, owner: { id: 9, username: 'alice' } };
+    const fetchMock = mockFetch({ '/workspaces': { workspaces: [shared] }, '/workspaces/templates': { templates }, 'POST /workspaces/5/leave': { left: 5 } });
+    renderWithProviders(<Workspaces />, { user: SAMPLE_USER });
+    const card = await screen.findByTestId('workspace-5');
+    expect(card).toHaveTextContent('editor');
+    expect(card).toHaveTextContent('shared by alice');
+    expect(screen.queryByLabelText('Delete Team')).toBeNull();
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByLabelText('Leave Team'));
+    expect(fetchMock.mock.calls.some((c) => c[0].endsWith('/leave'))).toBe(false);
+    fireEvent.click(screen.getByLabelText('Leave Team'));
+    await waitFor(() => expect(screen.queryByTestId('workspace-5')).toBeNull());
+    expect(await screen.findByText('You left "Team"')).toBeInTheDocument();
+
+    mockFetch({ '/workspaces': { workspaces: [shared] }, '/workspaces/templates': { templates }, 'POST /workspaces/5/leave': { __status: 500, error: 'cannot leave' } });
+    renderWithProviders(<Workspaces />, { user: SAMPLE_USER });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(await screen.findByLabelText('Leave Team'));
+    expect(await screen.findByText('cannot leave')).toBeInTheDocument();
+  });
+
   it('shows errors and retries; reports failed creation and deletion', async () => {
     let calls = 0;
     mockFetch({

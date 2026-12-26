@@ -13,13 +13,13 @@ const MONACO_LANGUAGE_IDS = [...new Set(LANGUAGES.map((l) => l.monaco))];
  * and an imperative handle for toolbar actions (format, find, go to line…).
  */
 export const CodeEditor = forwardRef(function CodeEditor(
-  { value, onChange, language, path, theme, fontSize, minimap = true, wordWrap = false, diagnostics = [], onRun, onSave, onCursorChange, onProblemsChange, inlineCompletion = null, height = '100%' },
+  { value, onChange, language, path, theme, fontSize, minimap = true, wordWrap = false, diagnostics = [], onRun, onSave, onCursorChange, onProblemsChange, inlineCompletion = null, readOnly = false, onMount, height = '100%' },
   ref,
 ) {
   const editorRef = useRef(null);
   const monacoRef = useRef(null);
-  const callbacks = useRef({ onRun, onSave, onCursorChange, onProblemsChange });
-  callbacks.current = { onRun, onSave, onCursorChange, onProblemsChange };
+  const callbacks = useRef({ onRun, onSave, onCursorChange, onProblemsChange, onMount });
+  callbacks.current = { onRun, onSave, onCursorChange, onProblemsChange, onMount };
 
   const publishProblems = useCallback(() => {
     const monaco = monacoRef.current;
@@ -51,6 +51,7 @@ export const CodeEditor = forwardRef(function CodeEditor(
     });
     monaco.editor.onDidChangeMarkers(() => publishProblems());
     editor.focus();
+    callbacks.current.onMount?.(editor, monaco);
   };
 
   // AI ghost-text: install (or remove) the page's completion handler.
@@ -116,6 +117,8 @@ export const CodeEditor = forwardRef(function CodeEditor(
       onMount={handleMount}
       loading={<Loader label="Loading editor…" />}
       options={{
+        readOnly,
+        domReadOnly: readOnly,
         fontSize,
         fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
         fontLigatures: true,

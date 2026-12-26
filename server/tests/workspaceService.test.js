@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createDatabase } from '../src/db/connection.js';
 import { createAuthService } from '../src/services/authService.js';
 import { buildTree, createWorkspaceService } from '../src/services/workspaceService.js';
@@ -156,5 +156,130 @@ describe('workspaceService', () => {
     expect(snap.workspace).toMatchObject({ id: ws.id, entry: 'Main.java' });
     expect(snap.files.map((f) => f.path)).toEqual(['Greeter.java', 'Main.java']);
     expect(snap.files[1].content).toContain('class Main');
+  });
+});
+
+describe('workspaceService sharing & roles', () => {
+  let db;
+  let workspaces;
+  let alice;
+  let bob;
+  let carol;
+  let hooks;
+
+  beforeEach(() => {
+    db = createDatabase(':memory:', { seed: false });
+    const auth = createAuthService(db);
+    alice = auth.signup({ username: 'alice', email: 'alice@x.io', password: 'password123' }).user.id;
+    bob = auth.signup({ username: 'bob', email: 'bob@x.io', password: 'password123' }).user.id;
+    carol = auth.signup({ username: 'carol', email: 'carol@x.io', password: 'password123' }).user.id;
+    hooks = { fileSaved: vi.fn(), pathMoved: vi.fn(), pathRemoved: vi.fn(), accessRevoked: vi.fn() };
+    workspaces = createWorkspaceService(db, { hooks });
+  });
+
+  it('shares by username or email and lists shared workspaces with roles', () => {
+    const ws = workspaces.create(alice, { name: 'Team', template: 'python' });
+    expect(workspaces.share(alice, ws.id, { user: 'bob', role: 'viewer' })).toMatchObject({ userId: bob, username: 'bob', role: 'viewer' });
+    expect(workspaces.share(alice, ws.id, { user: 'CAROL@x.io', role: 'editor' })).toMatchObject({ userId: carol, role: 'editor' });
+    expect(workspaces.share(alice, ws.id, { user: 'bob', role: 'editor' }).role).toBe('editor'); // upgrade
+    const shares = workspaces.shares(alice, ws.id);
+    expect(shares.owner).toEqual({ id: alice, username: 'alice' });
+    expect(shares.members.map((m) => [m.username, m.role])).toEqual([['bob', 'editor'], ['carol', 'editor']]);
+    expect(workspaces.list(bob)).toHaveLength(1);
+    expect(workspaces.list(bob)[0]).toMatchObject({ id: ws.id, role: 'editor', shared: true, owner: { username: 'alice' } });
+    expect(workspaces.list(alice)[0]).toMatchObject({ role: 'owner', shared: false });
+    expect(workspaces.get(bob, ws.id)).toMatchObject({ role: 'editor', name: 'Team' });
+  });
+
+  it('validates share input', () => {
+    const ws = workspaces.create(alice, { name: 'Team' });
+    expect(() => workspaces.share(alice, ws.id, { user: 'bob', role: 'owner' })).toThrow(/Role must be/);
+    expect(() => workspaces.share(alice, ws.id, { user: '', role: 'viewer' })).toThrow(/username or email/);
+    expect(() => workspaces.share(alice, ws.id, { user: 'ghost', role: 'viewer' })).toThrow(/No user found/);
+    expect(() => workspaces.share(alice, ws.id, { user: 'alice', role: 'viewer' })).toThrow(/already own/);
+    expect(() => workspaces.share(bob, ws.id, { user: 'carol', role: 'viewer' })).toThrow(/Workspace not found/);
+  });
+
+  it('enforces viewer / editor / owner permissions', () => {
+    const ws = workspaces.create(alice, { name: 'Team', template: 'python' });
+    workspaces.share(alice, ws.id, { user: 'bob', role: 'editor' });
+    workspaces.share(alice, ws.id, { user: 'carol', role: 'viewer' });
+
+    // viewer: read only
+    expect(workspaces.readFile(carol, ws.id, 'main.py').content).toContain('fib');
+    expect(workspaces.snapshot(carol, ws.id).files.length).toBe(3);
+    for (const op of [
+      () => workspaces.saveFile(carol, ws.id, { path: 'x.py', content: '' }),
+      () => workspaces.createFolder(carol, ws.id, 'd'),
+      () => workspaces.move(carol, ws.id, { from: 'main.py', to: 'y.py' }),
+      () => workspaces.removePath(carol, ws.id, 'main.py'),
+      () => workspaces.update(carol, ws.id, { entry: 'main.py' }),
+    ]) {
+      expect(op).toThrow(/requires editor access \(you have viewer\)/);
+    }
+
+    // editor: files + entry, but not owner-only actions
+    expect(workspaces.saveFile(bob, ws.id, { path: 'x.py', content: 'print(1)' }).path).toBe('x.py');
+    expect(workspaces.update(bob, ws.id, { entry: 'x.py' }).entry).toBe('x.py');
+    for (const op of [
+      () => workspaces.update(bob, ws.id, { name: 'Renamed' }),
+      () => workspaces.remove(bob, ws.id),
+      () => workspaces.shares(bob, ws.id),
+      () => workspaces.share(bob, ws.id, { user: 'carol', role: 'editor' }),
+      () => workspaces.unshare(bob, ws.id, carol),
+      () => workspaces.createShareLink(bob, ws.id, { role: 'viewer' }),
+      () => workspaces.revokeShareLink(bob, ws.id, 'x'),
+    ]) {
+      expect(op).toThrow(/requires owner access/);
+    }
+    expect(workspaces.requireWorkspace(alice, ws.id, 'owner').role).toBe('owner');
+  });
+
+  it('removes access, lets members leave and notifies hooks', () => {
+    const ws = workspaces.create(alice, { name: 'Team', template: 'c' });
+    workspaces.share(alice, ws.id, { user: 'bob', role: 'editor' });
+    workspaces.share(alice, ws.id, { user: 'carol', role: 'viewer' });
+    expect(workspaces.unshare(alice, ws.id, bob)).toEqual({ removed: bob });
+    expect(hooks.accessRevoked).toHaveBeenCalledWith(ws.id, bob);
+    expect(() => workspaces.get(bob, ws.id)).toThrow(/Workspace not found/);
+    expect(() => workspaces.unshare(alice, ws.id, bob)).toThrow(/does not have access/);
+    expect(() => workspaces.unshare(alice, ws.id, 'abc')).toThrow(/does not have access/);
+    expect(workspaces.leave(carol, ws.id)).toEqual({ left: ws.id });
+    expect(workspaces.list(carol)).toEqual([]);
+    expect(() => workspaces.leave(alice, ws.id)).toThrow(/Owners cannot leave/);
+
+    workspaces.saveFile(alice, ws.id, { path: 'main.c', content: 'int main(){}' });
+    expect(hooks.fileSaved).toHaveBeenCalledWith(ws.id, 'main.c', 'int main(){}');
+    workspaces.move(alice, ws.id, { from: 'lib', to: 'src' });
+    expect(hooks.pathMoved).toHaveBeenCalledWith(ws.id, 'lib', 'src');
+    workspaces.removePath(alice, ws.id, 'src');
+    expect(hooks.pathRemoved).toHaveBeenCalledWith(ws.id, 'src');
+    expect(workspaces.writeCollabContent(ws.id, 'main.c', 'int main(){return 1;}')).toBe(true);
+    expect(workspaces.readFile(alice, ws.id, 'main.c').content).toBe('int main(){return 1;}');
+    expect(workspaces.writeCollabContent(ws.id, 'ghost.c', 'x')).toBe(false);
+  });
+
+  it('creates, inspects, redeems and revokes share links', () => {
+    const ws = workspaces.create(alice, { name: 'Team' });
+    const viewLink = workspaces.createShareLink(alice, ws.id, { role: 'viewer' });
+    const editLink = workspaces.createShareLink(alice, ws.id, { role: 'editor' });
+    expect(viewLink.token).toMatch(/^[A-Za-z0-9_-]{20,}$/);
+    expect(workspaces.shares(alice, ws.id).links.map((l) => l.role)).toEqual(['viewer', 'editor']);
+    expect(() => workspaces.createShareLink(alice, ws.id, { role: 'owner' })).toThrow(/Role must be/);
+
+    expect(workspaces.inspectShareLink(viewLink.token)).toEqual({ workspaceId: ws.id, workspaceName: 'Team', owner: 'alice', role: 'viewer' });
+    expect(() => workspaces.inspectShareLink('nope')).toThrow(/invalid or has been revoked/);
+
+    expect(workspaces.joinByLink(bob, viewLink.token)).toEqual({ workspaceId: ws.id, role: 'viewer' });
+    expect(workspaces.get(bob, ws.id).role).toBe('viewer');
+    expect(workspaces.joinByLink(bob, editLink.token)).toEqual({ workspaceId: ws.id, role: 'editor' });
+    expect(workspaces.joinByLink(bob, viewLink.token).role).toBe('editor'); // no downgrade
+    expect(workspaces.joinByLink(alice, viewLink.token)).toEqual({ workspaceId: ws.id, role: 'owner' });
+    expect(() => workspaces.joinByLink(carol, 'bogus')).toThrow(/invalid/);
+
+    expect(workspaces.revokeShareLink(alice, ws.id, viewLink.token)).toEqual({ revoked: viewLink.token });
+    expect(() => workspaces.revokeShareLink(alice, ws.id, viewLink.token)).toThrow(/not found/);
+    expect(() => workspaces.joinByLink(carol, viewLink.token)).toThrow(/invalid/);
+    expect(workspaces.shares(alice, ws.id).links).toHaveLength(1);
   });
 });

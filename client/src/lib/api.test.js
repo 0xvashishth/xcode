@@ -81,6 +81,14 @@ describe('api client', () => {
     await api.aiTest();
     await api.aiChat({ messages: [] });
     await api.aiComplete({ prefix: 'x' });
+    await api.workspaceShares(7);
+    await api.shareWorkspace(7, { user: 'bob', role: 'viewer' });
+    await api.unshareWorkspace(7, 2);
+    await api.leaveWorkspace(7);
+    await api.createShareLink(7, 'editor');
+    await api.revokeShareLink(7, 'tok');
+    await api.inspectShareLink('tok');
+    await api.joinShareLink('tok');
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
       '/api/quizzes/c%2B%2B',
       '/api/quizzes/c%2B%2B/submit',
@@ -109,7 +117,20 @@ describe('api client', () => {
       '/api/ai/test',
       '/api/ai/chat',
       '/api/ai/complete',
+      '/api/workspaces/7/shares',
+      '/api/workspaces/7/shares',
+      '/api/workspaces/7/shares/2',
+      '/api/workspaces/7/leave',
+      '/api/workspaces/7/share-links',
+      '/api/workspaces/7/share-links/tok',
+      '/api/workspaces/join/tok',
+      '/api/workspaces/join/tok',
     ]);
+    const calls = fetchMock.mock.calls;
+    expect(calls.find((c) => c[0] === '/api/workspaces/7/shares/2')[1].method).toBe('DELETE');
+    expect(JSON.parse(calls.find((c) => c[0] === '/api/workspaces/7/share-links')[1].body)).toEqual({ role: 'editor' });
+    expect(calls.find((c) => c[0] === '/api/workspaces/7/share-links/tok')[1].method).toBe('DELETE');
+    expect(calls.filter((c) => c[0] === '/api/workspaces/join/tok').map((c) => c[1].method)).toEqual(['GET', 'POST']);
     expect(fetchMock.mock.calls[22][1].method).toBe('PUT');
     expect(fetchMock.mock.calls[23][1].method).toBe('DELETE');
     expect(fetchMock.mock.calls[7][1].method).toBe('PATCH');

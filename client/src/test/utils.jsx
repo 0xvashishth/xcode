@@ -87,6 +87,8 @@ export const SAMPLE_WORKSPACE = {
   createdAt: '2024-01-01T00:00:00Z',
   updatedAt: '2024-01-02T00:00:00Z',
   fileCount: 3,
+  role: 'owner',
+  shared: false,
   files: [
     { path: 'main.py', kind: 'file', size: 40, updatedAt: '2024-01-02T00:00:00Z' },
     { path: 'utils', kind: 'folder', size: 0, updatedAt: '2024-01-02T00:00:00Z' },

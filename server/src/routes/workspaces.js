@@ -16,6 +16,15 @@ export function workspacesRouter({ workspaces, runner, stats }) {
     res.json({ workspaces: workspaces.list(req.user.id) });
   });
 
+  // ── share links (must come before /:id routes) ─────────────
+  router.get('/join/:token', (req, res) => {
+    res.json(workspaces.inspectShareLink(req.params.token));
+  });
+
+  router.post('/join/:token', (req, res) => {
+    res.json(workspaces.joinByLink(req.user.id, req.params.token));
+  });
+
   router.post('/', (req, res) => {
     res.status(201).json(workspaces.create(req.user.id, req.body ?? {}));
   });
@@ -30,6 +39,31 @@ export function workspacesRouter({ workspaces, runner, stats }) {
 
   router.delete('/:id', (req, res) => {
     res.json(workspaces.remove(req.user.id, req.params.id));
+  });
+
+  // ── sharing ────────────────────────────────────────────────
+  router.get('/:id/shares', (req, res) => {
+    res.json(workspaces.shares(req.user.id, req.params.id));
+  });
+
+  router.post('/:id/shares', (req, res) => {
+    res.status(201).json(workspaces.share(req.user.id, req.params.id, req.body ?? {}));
+  });
+
+  router.delete('/:id/shares/:userId', (req, res) => {
+    res.json(workspaces.unshare(req.user.id, req.params.id, req.params.userId));
+  });
+
+  router.post('/:id/leave', (req, res) => {
+    res.json(workspaces.leave(req.user.id, req.params.id));
+  });
+
+  router.post('/:id/share-links', (req, res) => {
+    res.status(201).json(workspaces.createShareLink(req.user.id, req.params.id, req.body ?? {}));
+  });
+
+  router.delete('/:id/share-links/:token', (req, res) => {
+    res.json(workspaces.revokeShareLink(req.user.id, req.params.id, req.params.token));
   });
 
   // ── files ──────────────────────────────────────────────────
