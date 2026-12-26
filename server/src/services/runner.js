@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { badRequest, unavailable, unprocessable } from '../errors.js';
-import { LANGUAGES, describeLanguage, languageForPath } from './languages.js';
+import { LANGUAGES, describeLanguage, languageForPath, probeArgsFor } from './languages.js';
 import { normalizeWorkspacePath, dirname, extension } from './paths.js';
 import { scanWorkspace, describeViolations } from './importScanner.js';
 
@@ -119,6 +119,7 @@ export function nodePermissionFlags(wsDir, supported) {
  * @param {Function} [options.exec]        injectable executor (tests)
  * @param {Function} [options.locate]      injectable executable locator (tests)
  * @param {boolean}  [options.nodePermission] force the Node permission model on/off (auto-detected by default)
+ * @param {boolean}  [options.probeRuntimes]  verify toolchains by running them once (default: only with the real locator)
  */
 export function createRunner({
   tmpDir = path.join(process.cwd(), 'tmp'),
@@ -128,17 +129,54 @@ export function createRunner({
   exec = execute,
   locate = findExecutable,
   nodePermission,
+  probeRuntimes = locate === findExecutable,
 } = {}) {
   const availability = new Map();
   let nodePermissionProbe = nodePermission === undefined ? null : Promise.resolve(Boolean(nodePermission));
+  let runtimeProbe = null;
 
+  /** Cheap check: are the binaries on PATH (or does the spec's own detector pass)? */
+  function isLocated(languageId) {
+    const spec = LANGUAGES[languageId];
+    return Boolean(spec.detect ? spec.detect(locate) : spec.binaries.every((bin) => locate(bin) !== null));
+  }
+
+  /**
+   * Availability of a language. Before `probeAll()` has run this reflects the
+   * PATH lookup; afterwards it reflects whether the toolchain actually executes.
+   */
   function isAvailable(languageId) {
-    if (!availability.has(languageId)) {
-      const spec = LANGUAGES[languageId];
-      const available = spec.detect ? spec.detect(locate) : spec.binaries.every((bin) => locate(bin) !== null);
-      availability.set(languageId, Boolean(available));
-    }
+    if (!availability.has(languageId)) availability.set(languageId, isLocated(languageId));
     return availability.get(languageId);
+  }
+
+  /** Run `<binary> --version` for every located binary of a language. */
+  async function probeLanguage(languageId) {
+    if (!isLocated(languageId)) return false;
+    if (!probeRuntimes) return true;
+    const spec = LANGUAGES[languageId];
+    for (const binary of spec.binaries) {
+      const result = await exec(binary, probeArgsFor(binary), { timeoutMs: 15000, maxOutput: 4096 });
+      if (result.exitCode !== 0) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Verify every toolchain once (cached). Resolves to `{ languageId: boolean }`.
+   * Runs and lints await this, so a stub binary never counts as "installed".
+   */
+  function probeAll() {
+    if (!runtimeProbe) {
+      runtimeProbe = Promise.all(
+        Object.keys(LANGUAGES).map(async (id) => {
+          const ok = await probeLanguage(id).catch(() => false);
+          availability.set(id, ok);
+          return [id, ok];
+        }),
+      ).then((entries) => Object.fromEntries(entries));
+    }
+    return runtimeProbe;
   }
 
   /** Does the installed Node support `--permission`? Probed once, lazily. */
@@ -223,6 +261,7 @@ export function createRunner({
   async function runProject({ language, files, entry, stdin = '' }) {
     const resolvedLanguage = language ?? languageForPath(entry ?? '');
     const spec = requireLanguage(resolvedLanguage);
+    await probeAll();
     if (!Array.isArray(files) || files.length === 0) throw badRequest('The workspace has no files to run');
     if (stdin !== undefined && typeof stdin !== 'string') throw badRequest('"stdin" must be a string');
     const entryRel = normalizeWorkspacePath(entry);
@@ -303,6 +342,7 @@ export function createRunner({
     const targetFile = files.find((f) => f.path === targetRel);
     if (!targetFile) throw badRequest(`File "${targetRel}" does not exist in the workspace`);
     for (const f of files) checkCode(f.content, { allowEmpty: true });
+    await probeAll();
 
     const started = Date.now();
     const supported = Boolean(spec.lint) && isAvailable(spec.id);
@@ -342,5 +382,5 @@ export function createRunner({
     return lintProject({ language: spec.id, files: [{ path: filename, content: code }], path: filename });
   }
 
-  return { run, runProject, lint, lintProject, listLanguages, isAvailable, supportsNodePermission, languages: LANGUAGES };
+  return { run, runProject, lint, lintProject, listLanguages, isAvailable, probeAll, supportsNodePermission, languages: LANGUAGES };
 }

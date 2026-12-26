@@ -224,6 +224,13 @@ lines, branches, functions and statements** — `make test` fails if any of them
   Monaco layer, the Formspree contact form and routing (Monaco is swapped for a
   textarea-backed test double in jsdom).
 
+Integration tests that need a real compiler/interpreter **probe the toolchain first and
+skip themselves** (shown as `↓` with the reason) when it is not installed or does not
+actually work — so `make test` passes on any machine regardless of which languages are
+present. Note that macOS ships `/usr/bin/java` / `javac` stubs that exit 1 without a JDK;
+the runner runs `java -version` and friends once at start-up, so such stubs are reported as
+*offline* in the app and skipped in the tests rather than treated as installed.
+
 The test setup also installs a working `localStorage`/`sessionStorage` when Node exposes
 its own experimental Web Storage globals (Node ≥ 22 / 25 on some platforms), which would
 otherwise shadow jsdom's and break `localStorage.clear()`.

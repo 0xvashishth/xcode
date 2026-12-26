@@ -4,9 +4,13 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 export function executeRouter({ runner, stats }) {
   const router = Router();
 
-  router.get('/languages', (req, res) => {
-    res.json({ languages: runner.listLanguages() });
-  });
+  router.get(
+    '/languages',
+    asyncHandler(async (req, res) => {
+      await runner.probeAll();
+      res.json({ languages: runner.listLanguages() });
+    }),
+  );
 
   router.post(
     '/execute',

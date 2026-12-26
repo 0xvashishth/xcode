@@ -3,6 +3,7 @@ import {
   LANGUAGES,
   LANGUAGE_IDS,
   describeLanguage,
+  probeArgsFor,
   parseBash,
   parseGccStyle,
   parseJavac,
@@ -45,6 +46,13 @@ describe('language registry', () => {
       available: true,
     });
     expect(describeLanguage(LANGUAGES.python, false)).toMatchObject({ filename: 'main.py', compiled: false, available: false });
+  });
+
+  it('knows how to ask each binary for its version', () => {
+    expect(probeArgsFor('gcc')).toEqual(['--version']);
+    expect(probeArgsFor('javac')).toEqual(['-version']);
+    expect(probeArgsFor('go')).toEqual(['version']);
+    expect(probeArgsFor('lua')).toEqual(['-v']);
   });
 
   it('maps file extensions to languages', async () => {

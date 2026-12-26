@@ -11,6 +11,7 @@ export function fakeRunner(overrides = {}) {
       { id: 'php', label: 'PHP', extension: 'php', filename: 'main.php', compiled: false, lint: true, available: false },
     ],
     isAvailable: (id) => id !== 'php',
+    probeAll: async () => ({ c: true, python: true, php: false }),
     lint: async ({ language, code }) => ({
       language,
       supported: true,

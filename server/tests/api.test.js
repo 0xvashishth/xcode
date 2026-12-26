@@ -220,6 +220,9 @@ describe('API', () => {
       const res = await request(defaultApp).get('/api/languages');
       expect(res.status).toBe(200);
       expect(res.body.languages.length).toBe(14);
+      // availability comes from probing the toolchains, so whatever is reported really works
+      const probed = await defaultApp.locals.services.runner.probeAll();
+      for (const language of res.body.languages) expect(language.available).toBe(probed[language.id]);
       defaultApp.locals.db.close();
       fs.rmSync(tmp, { recursive: true, force: true });
     });

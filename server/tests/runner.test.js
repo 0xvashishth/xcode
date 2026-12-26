@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -183,6 +183,44 @@ describe('createRunner (unit, fake exec)', () => {
     expect(nodePermissionFlags('/w', true)).toEqual(['--permission', '--allow-fs-read=/w', '--allow-fs-write=/w']);
   });
 
+  it('verifies toolchains by running them and rejects stub binaries', async () => {
+    // macOS ships /usr/bin/java + javac stubs that exist but exit 1 when no JDK is installed.
+    const exec = vi.fn(async (cmd, args) => ({
+      stdout: '',
+      stderr: cmd === 'java' ? 'Unable to locate a Java Runtime.' : '',
+      exitCode: cmd === 'java' && args.includes('-version') ? 1 : 0,
+      timedOut: false,
+      truncated: false,
+      durationMs: 1,
+    }));
+    const runner = createRunner({ tmpDir, locate: (bin) => (bin === 'php' ? null : `/usr/bin/${bin}`), exec, probeRuntimes: true, nodePermission: false });
+    expect(runner.isAvailable('java')).toBe(true); // PATH lookup only, before probing
+    const available = await runner.probeAll();
+    expect(available.java).toBe(false);
+    expect(available.php).toBe(false);
+    expect(available.c).toBe(true);
+    expect(runner.isAvailable('java')).toBe(false);
+    expect(runner.listLanguages().find((l) => l.id === 'java').available).toBe(false);
+    expect(exec).toHaveBeenCalledWith('javac', ['-version'], expect.anything());
+    expect(exec).toHaveBeenCalledWith('go', ['version'], expect.anything());
+    expect(exec).toHaveBeenCalledWith('lua', ['-v'], expect.anything());
+    // cached: a second probe does not re-run the binaries
+    const calls = exec.mock.calls.length;
+    await runner.probeAll();
+    expect(exec.mock.calls.length).toBe(calls);
+    await expect(runner.run({ language: 'java', code: 'class Main {}' })).rejects.toMatchObject({ status: 503 });
+    expect(await runner.lint({ language: 'java', code: 'class Main {}' })).toMatchObject({ supported: false });
+  });
+
+  it('treats probe crashes as unavailable and skips probing with a fake locator', async () => {
+    const crashing = createRunner({ tmpDir, locate: () => '/bin/x', exec: vi.fn(async () => { throw new Error('boom'); }), probeRuntimes: true });
+    expect((await crashing.probeAll()).c).toBe(false);
+    const exec = vi.fn(okExec);
+    const trusting = createRunner({ tmpDir, locate: () => '/bin/x', exec, nodePermission: false });
+    expect((await trusting.probeAll()).c).toBe(true);
+    expect(exec).not.toHaveBeenCalled();
+  });
+
   it('probes node permission support once and tolerates probe failures', async () => {
     const exec = vi.fn(async (cmd, args) => ({ stdout: '', stderr: '', exitCode: args.includes('--permission') && args.includes('-e') ? 9 : 0, timedOut: false, truncated: false, durationMs: 1 }));
     const runner = createRunner({ tmpDir, locate: () => '/bin/x', exec });
@@ -311,13 +349,27 @@ describe('createRunner (unit, fake exec)', () => {
 });
 
 describe('createRunner (integration with real toolchains)', () => {
+  // Toolchains differ between machines (and macOS ships stub `java`/`javac` binaries that
+  // exit 1). Availability is therefore *probed* once, and each test skips itself when the
+  // runtimes it needs are not really installed – so the suite passes everywhere and the
+  // skipped tests show up as "↓" in the report instead of failing.
   const runner = createRunner({ tmpDir, timeoutMs: 4000 });
-  const hasJs = runner.isAvailable('javascript');
-  const hasPy = runner.isAvailable('python');
-  const hasC = runner.isAvailable('c');
-  const hasCpp = runner.isAvailable('cpp');
+  let available = {};
 
-  it.runIf(hasJs)('executes JavaScript with stdin', async () => {
+  beforeAll(async () => {
+    available = await runner.probeAll();
+    const missing = Object.entries(available).filter(([, ok]) => !ok).map(([id]) => id);
+    if (missing.length > 0) console.info(`[runner integration] skipping tests for uninstalled runtimes: ${missing.join(', ')}`);
+  });
+
+  /** Skip the current test unless every listed runtime is installed and working. */
+  const requires = (ctx, ...ids) => {
+    const absent = ids.filter((id) => !available[id]);
+    if (absent.length > 0) ctx.skip(`requires ${absent.join(', ')} (not installed)`);
+  };
+
+  it('executes JavaScript with stdin', async (ctx) => {
+    requires(ctx, 'javascript');
     const result = await runner.run({
       language: 'javascript',
       code: 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log("hi "+d.trim()))',
@@ -327,7 +379,8 @@ describe('createRunner (integration with real toolchains)', () => {
     expect(result.stdout.trim()).toBe('hi there');
   });
 
-  it.runIf(hasPy)('executes Python and reports runtime errors', async () => {
+  it('executes Python and reports runtime errors', async (ctx) => {
+    requires(ctx, 'python');
     const ok = await runner.run({ language: 'python', code: 'print(sum(range(5)))' });
     expect(ok).toMatchObject({ ok: true, stdout: '10\n', exitCode: 0 });
     const bad = await runner.run({ language: 'python', code: 'raise ValueError("nope")' });
@@ -337,7 +390,8 @@ describe('createRunner (integration with real toolchains)', () => {
     expect(bad.stderr).not.toContain(tmpDir);
   });
 
-  it.runIf(hasC)('compiles and runs C', async () => {
+  it('compiles and runs C', async (ctx) => {
+    requires(ctx, 'c');
     const result = await runner.run({ language: 'c', code: '#include <stdio.h>\nint main(){printf("c ok");return 7;}' });
     expect(result).toMatchObject({ phase: 'run', stdout: 'c ok', exitCode: 7, ok: false });
     const broken = await runner.run({ language: 'c', code: 'int main( {' });
@@ -346,24 +400,50 @@ describe('createRunner (integration with real toolchains)', () => {
     expect(broken.stderr).not.toContain(tmpDir);
   });
 
-  it.runIf(hasCpp)('compiles and runs C++', async () => {
+  it('compiles and runs C++', async (ctx) => {
+    requires(ctx, 'cpp');
     const result = await runner.run({ language: 'cpp', code: '#include <iostream>\nint main(){std::cout<<"cpp ok";}' });
     expect(result).toMatchObject({ ok: true, stdout: 'cpp ok' });
   });
 
-  it.runIf(runner.isAvailable('typescript'))('runs TypeScript through node type stripping', async () => {
+  it('runs TypeScript through node type stripping', async (ctx) => {
+    requires(ctx, 'typescript');
     const result = await runner.run({ language: 'typescript', code: 'const n: number = 6 * 7; console.log(`ts ${n}`);' });
     expect(result).toMatchObject({ ok: true, stdout: 'ts 42\n' });
   });
 
-  it.runIf(runner.isAvailable('bash'))('runs Bash and Perl', async () => {
+  it('runs Bash', async (ctx) => {
+    requires(ctx, 'bash');
     expect((await runner.run({ language: 'bash', code: 'echo "bash $((6*7))"' })).stdout).toBe('bash 42\n');
-    if (runner.isAvailable('perl')) {
-      expect((await runner.run({ language: 'perl', code: 'print "perl ok\\n";' })).stdout).toBe('perl ok\n');
-    }
   });
 
-  it.runIf(hasPy)('runs multi-file Python projects inside the sandbox guard', async () => {
+  it('runs Perl', async (ctx) => {
+    requires(ctx, 'perl');
+    expect((await runner.run({ language: 'perl', code: 'print "perl ok\\n";' })).stdout).toBe('perl ok\n');
+  });
+
+  it('runs PHP', async (ctx) => {
+    requires(ctx, 'php');
+    expect((await runner.run({ language: 'php', code: '<?php echo "php ok";' })).stdout).toBe('php ok');
+  });
+
+  it('runs Ruby, Lua, Go, Rust and R when installed', async (ctx) => {
+    const cases = [
+      ['ruby', 'puts "ruby ok"', 'ruby ok\n'],
+      ['lua', 'print("lua ok")', 'lua ok\n'],
+      ['go', 'package main\nimport "fmt"\nfunc main() { fmt.Println("go ok") }', 'go ok\n'],
+      ['rust', 'fn main() { println!("rust ok"); }', 'rust ok\n'],
+      ['r', 'cat("r ok\\n")', 'r ok\n'],
+    ].filter(([id]) => available[id]);
+    if (cases.length === 0) ctx.skip('none of ruby, lua, go, rust, r is installed');
+    for (const [language, code, expected] of cases) {
+      const result = await runner.run({ language, code });
+      expect(result, language).toMatchObject({ ok: true, stdout: expected });
+    }
+  }, 60000);
+
+  it('runs multi-file Python projects inside the sandbox guard', async (ctx) => {
+    requires(ctx, 'python');
     const result = await runner.runProject({ files: TEMPLATES.python.files, entry: 'main.py', stdin: '' });
     expect(result).toMatchObject({ ok: true, stdout: 'fib(10) = 55\nprimes: [2, 3, 5, 7, 11, 13, 17, 19]\n' });
 
@@ -390,7 +470,8 @@ describe('createRunner (integration with real toolchains)', () => {
     expect(crash.stderr).toMatch(/File "helper.py", line 2, in boom/);
   });
 
-  it.runIf(hasJs)('runs multi-file Node projects with the permission model', async () => {
+  it('runs multi-file Node projects with the permission model', async (ctx) => {
+    requires(ctx, 'javascript');
     const supported = await runner.supportsNodePermission();
     const result = await runner.runProject({ files: TEMPLATES.javascript.files, entry: 'index.js' });
     expect(result).toMatchObject({ ok: true, stdout: 'Hello, xcode!\nmean of 1..5 = 3\n' });
@@ -403,29 +484,48 @@ describe('createRunner (integration with real toolchains)', () => {
     }
   });
 
-  it.runIf(hasC && hasCpp)('compiles multi-file C and C++ projects', async () => {
+  it('runs multi-file TypeScript projects', async (ctx) => {
+    requires(ctx, 'typescript');
+    expect(await runner.runProject({ files: TEMPLATES.typescript.files, entry: 'src/main.ts' })).toMatchObject({ ok: true, stdout: 'popped 3 size 2\n' });
+  });
+
+  it('compiles multi-file C and C++ projects', async (ctx) => {
+    requires(ctx, 'c', 'cpp');
     expect(await runner.runProject({ files: TEMPLATES.c.files, entry: 'main.c' })).toMatchObject({ ok: true, stdout: 'square(7) = 49\n' });
     expect(await runner.runProject({ files: TEMPLATES.cpp.files, entry: 'main.cpp' })).toMatchObject({ ok: true, stdout: 'area = 12.5664\n' });
     const lint = await runner.lintProject({ files: TEMPLATES.c.files, path: 'main.c' });
     expect(lint.diagnostics).toEqual([]);
   });
 
-  it.runIf(runner.isAvailable('java'))('compiles multi-file Java projects', async () => {
+  it('compiles multi-file Java projects', async (ctx) => {
+    requires(ctx, 'java');
     expect(await runner.runProject({ files: TEMPLATES.java.files, entry: 'Main.java' })).toMatchObject({ ok: true, stdout: 'Hello, xcode from Java!\n' });
   }, 30000);
 
-  it.runIf(hasC && hasPy && hasJs)('lints with the real toolchains', async () => {
+  it('lints with the real toolchains', async (ctx) => {
+    requires(ctx, 'c', 'python', 'javascript');
     const c = await runner.lint({ language: 'c', code: 'int main() { int x = 1 return 0; }' });
     expect(c.supported).toBe(true);
     expect(c.diagnostics.some((d) => d.severity === 'error' && d.line === 1)).toBe(true);
     expect(JSON.stringify(c.diagnostics)).not.toContain(tmpDir);
 
+    // Exact wording/column of SyntaxErrors varies between Python and Node versions – only check position + severity.
     const py = await runner.lint({ language: 'python', code: 'def f(:\n  pass' });
-    expect(py.diagnostics).toEqual([{ line: 1, column: 7, severity: 'error', message: 'invalid syntax', source: 'python' }]);
+    expect(py.diagnostics).toHaveLength(1);
+    expect(py.diagnostics[0]).toMatchObject({ line: 1, severity: 'error', source: 'python' });
     expect((await runner.lint({ language: 'python', code: 'print(1)' })).diagnostics).toEqual([]);
 
     const js = await runner.lint({ language: 'javascript', code: 'let x = ;' });
-    expect(js.diagnostics[0]).toMatchObject({ line: 1, column: 9, severity: 'error' });
+    expect(js.diagnostics).toHaveLength(1);
+    expect(js.diagnostics[0]).toMatchObject({ line: 1, severity: 'error', source: 'node' });
     expect((await runner.lint({ language: 'javascript', code: 'console.log(1)' })).diagnostics).toEqual([]);
+  });
+
+  it('reports unsupported lint for languages that are not installed', async (ctx) => {
+    const missing = Object.keys(available).find((id) => !available[id] && LANGUAGES[id].lint);
+    if (!missing) ctx.skip('every language is installed on this machine');
+    const result = await runner.lint({ language: missing, code: 'x' });
+    expect(result).toMatchObject({ supported: false, diagnostics: [] });
+    await expect(runner.run({ language: missing, code: 'x' })).rejects.toMatchObject({ status: 503 });
   });
 });

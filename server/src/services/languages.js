@@ -304,6 +304,22 @@ export const LANGUAGES = {
 
 export const LANGUAGE_IDS = Object.keys(LANGUAGES);
 
+/**
+ * Arguments that make a toolchain binary print its version and exit 0.
+ * Used to verify a runtime really works – some platforms ship stub binaries
+ * (macOS has /usr/bin/java and /usr/bin/javac even without a JDK; they exit 1).
+ */
+export const PROBE_ARGS = {
+  javac: ['-version'],
+  java: ['-version'],
+  go: ['version'],
+  lua: ['-v'],
+};
+
+export function probeArgsFor(binary) {
+  return PROBE_ARGS[binary] ?? ['--version'];
+}
+
 /** Public, serialisable description of a language. */
 export function describeLanguage(spec, available) {
   return {
