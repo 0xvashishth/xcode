@@ -25,6 +25,7 @@
     "concurrently": "^9.1.2"
   },
   "overrides": {
-    "cross-spawn": "7.1.1"
+    "cross-spawn": "7.1.1",
+    "ws@>=6.0.0 <7.0.0": "6.2.7"
   }
 }
