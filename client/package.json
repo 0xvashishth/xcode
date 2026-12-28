@@ -38,7 +38,7 @@
     "eslint-plugin-react-hooks": "^5.1.0",
     "globals": "^15.14.0",
     "jsdom": "^25.0.1",
-    "vite": "^6.0.6",
+    "vite": "^6.4.6",
     "vitest": "^3.2.4"
   }
 }
